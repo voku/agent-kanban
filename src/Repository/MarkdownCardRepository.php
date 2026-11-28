@@ -237,6 +237,30 @@ final class MarkdownCardRepository
         return is_file($archived) || is_link($archived);
     }
 
+    /**
+     * Read one archived card, read-only; null when the board has no archive, the
+     * id was never archived, or the archived entry is a symlink (followed no
+     * more than {@see findExistingPath()} follows one for a live card).
+     *
+     * The card is parsed and validated exactly like {@see load()}: a malformed
+     * archived file fails, it is never returned half-read. Being returned from
+     * this method is the archived marker; the Card itself carries no archive
+     * state, and nothing here restores, moves or rewrites the file.
+     */
+    public function findArchived(CardId $id): ?Card
+    {
+        if ($this->config->archiveDirectory === null) {
+            return null;
+        }
+
+        $archived = $this->absolutePath($this->config->archiveDirectory . '/' . $id->toString() . '.md');
+        if (!is_file($archived) || is_link($archived)) {
+            return null;
+        }
+
+        return $this->parseFile($archived);
+    }
+
     public function pathForNewCard(CardId $id): string
     {
         return $this->absolutePath($this->config->cardDirectory . '/' . $id->toString() . '.md');
