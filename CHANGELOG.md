@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+## 0.4.9 - 2026-11-28
+
 ### Added
 
 - `MarkdownCardRepository::findArchived(CardId): ?Card` reads one archived card, read-only, through the same parser and validation as `load()`. It returns null when the board has no `archiveDirectory`, when the id was never archived, or when the archived entry is a symlink. A malformed archived file fails instead of being returned partly read. Before, consumers could only count archived cards (`archivedCount()`), so a host such as agent-ui had to show "not found" for an archived task or parse `todo/archive/*.md` itself (#64).
