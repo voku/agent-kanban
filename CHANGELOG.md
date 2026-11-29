@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+## 0.4.11 - 2026-11-29
+
+### Fixed
+
+- `card archive --disposition=completed|dropped` works from the CLI. 0.4.10 added the option to `card archive` but not to the parser's list of known options, so the CLI refused it with "Unknown option: --disposition."; only the PHP API (`CardMutationService::archive(..., disposition:)`) worked. A CLI test now covers the option and an unknown value.
+
 ## 0.4.10 - 2026-11-29
 
 ### Added
