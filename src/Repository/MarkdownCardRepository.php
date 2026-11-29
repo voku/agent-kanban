@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentKanban\Repository;
 
 use voku\AgentKanban\Config\BoardConfig;
+use voku\AgentKanban\Domain\ArchiveDisposition;
 use voku\AgentKanban\Domain\Card;
 use voku\AgentKanban\Domain\CardCollection;
 use voku\AgentKanban\Domain\CardId;
@@ -259,6 +260,22 @@ final class MarkdownCardRepository
         }
 
         return $this->parseFile($archived);
+    }
+
+    /**
+     * The disposition recorded when the card was archived, read-only.
+     *
+     * Null when the card is not archived (or the board has no archive) and when it was
+     * archived without a disposition, which every archive before 0.4.10 was: consumers must
+     * not read null as "completed". A stored value that is not a known disposition throws
+     * a {@see \voku\AgentKanban\Exception\ValidationException}, so a consumer fails closed.
+     */
+    public function archivedDisposition(CardId $id): ?ArchiveDisposition
+    {
+        $card = $this->findArchived($id);
+        $value = $card?->extensionFields[ArchiveDisposition::FIELD_LABEL] ?? null;
+
+        return $value === null ? null : ArchiveDisposition::fromString($value);
     }
 
     public function pathForNewCard(CardId $id): string

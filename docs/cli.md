@@ -25,7 +25,7 @@ class itself contains no board logic.
 | `card move <ID> --to=<LANE> [--actor=]` | Move a card; validated against `BoardConfig::$transitions`. |
 | `card claim <ID> --by=<actor> [--expires=<ISO8601>] [--move-to-doing]` | Claim a card. |
 | `card release <ID> --by=<actor>` | Release your own claim. |
-| `card archive <ID>` | Move a card into `archiveDirectory` (must be configured). |
+| `card archive <ID> [--disposition=completed\|dropped]` | Move a card into `archiveDirectory` (must be configured). `--disposition` records why it left the board as `- **Archive disposition:** …` in the archived file; `restore` removes it. |
 | `card restore <ID>` | Move a card back out of the archive. |
 | `external-sync --provider-class=<FQCN> [--query=...]` | Compare local cards against an `ExternalIssueProvider` (see `docs/external-issues.md`). |
 
