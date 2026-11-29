@@ -7,6 +7,7 @@ namespace voku\AgentKanban\Cli;
 use DateTimeImmutable;
 use Throwable;
 use voku\AgentKanban\Board;
+use voku\AgentKanban\Domain\ArchiveDisposition;
 use voku\AgentKanban\Domain\CardId;
 use voku\AgentKanban\Domain\CardIdGenerator;
 use voku\AgentKanban\Domain\CardRevision;
@@ -81,7 +82,7 @@ final class CliApplication
         'move'    => ['to', 'actor', 'dry-run', 'expected-revision'],
         'claim'   => ['by', 'expires', 'move-to-doing', 'dry-run', 'expected-revision'],
         'release' => ['by', 'dry-run', 'expected-revision'],
-        'archive' => ['dry-run', 'expected-revision'],
+        'archive' => ['dry-run', 'expected-revision', 'disposition'],
         'restore' => ['dry-run', 'expected-revision'],
     ];
 
@@ -428,7 +429,7 @@ final class CliApplication
             'move'    => $this->cardMove($context, $id, $parsed, $expectedRevision, $dryRun, $output),
             'claim'   => $this->cardClaim($context, $id, $parsed, $expectedRevision, $dryRun, $output),
             'release' => $this->cardRelease($context, $id, $parsed, $expectedRevision, $dryRun, $output),
-            'archive' => $this->cardArchive($context, $id, $expectedRevision, $dryRun, $output),
+            'archive' => $this->cardArchive($context, $id, $parsed, $expectedRevision, $dryRun, $output),
             'restore' => $this->cardRestore($context, $id, $expectedRevision, $dryRun, $output),
             default   => $this->cmdUnknown('card ' . $subcommand),
         };
@@ -564,10 +565,15 @@ final class CliApplication
         return $this->reportMutation($result, $output);
     }
 
-    private function cardArchive(BoardContext $context, CardId $id, ?CardRevision $expectedRevision, bool $dryRun, OutputOptions $output): int
+    /**
+     * @param ParsedArgs $parsed
+     */
+    private function cardArchive(BoardContext $context, CardId $id, array $parsed, ?CardRevision $expectedRevision, bool $dryRun, OutputOptions $output): int
     {
+        $dispositionValue = ArgvParser::stringOption($parsed, 'disposition');
+        $disposition = $dispositionValue === null ? null : ArchiveDisposition::fromString($dispositionValue);
         $service = $this->mutationService($context);
-        $result = $service->archive($id, $expectedRevision, $dryRun);
+        $result = $service->archive($id, $expectedRevision, $dryRun, $disposition);
 
         return $this->reportMutation($result, $output);
     }
@@ -888,7 +894,7 @@ final class CliApplication
               card move <ID> --to=<LANE> [--actor=]
               card claim <ID> --by=<actor> [--expires=<ISO8601>] [--move-to-doing]
               card release <ID> --by=<actor>
-              card archive <ID>
+              card archive <ID> [--disposition=completed|dropped]
               card restore <ID>
               external-sync --provider-class=<FQCN> [--query=...]
 

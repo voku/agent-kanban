@@ -7,6 +7,7 @@ namespace voku\AgentKanban\Mutation;
 use DateTimeImmutable;
 use voku\AgentKanban\Board;
 use voku\AgentKanban\Config\BoardConfig;
+use voku\AgentKanban\Domain\ArchiveDisposition;
 use voku\AgentKanban\Domain\Card;
 use voku\AgentKanban\Domain\CardCollection;
 use voku\AgentKanban\Domain\CardId;
@@ -283,10 +284,16 @@ final class CardMutationService
         );
     }
 
+    /**
+     * Move a card to the archive. With a disposition, the archived file records why the card
+     * left the board (`- **Archive disposition:** completed|dropped`); the card is rewritten in
+     * place first and then moved, so a failed move leaves a live card, never a duplicate.
+     */
     public function archive(
         CardId $id,
         ?CardRevision $expectedRevision = null,
         bool $dryRun = false,
+        ?ArchiveDisposition $disposition = null,
     ): MutationResult {
         if ($this->config->archiveDirectory === null) {
             throw new ConfigurationException('No archiveDirectory is configured for this board.');
@@ -298,14 +305,38 @@ final class CardMutationService
             ?? throw new NotFoundException(sprintf('Card not found: %s', $id), cardId: $id->toString());
         $destination = $this->rootPath . '/' . $this->config->archiveDirectory . '/' . $id->toString() . '.md';
 
+        $archived = $current;
+        $archivedRevision = $currentRevision;
+        $serialized = null;
+        if ($disposition !== null) {
+            $archived = $current->with(extensionFields: [
+                ...$current->extensionFields,
+                ArchiveDisposition::FIELD_LABEL => $disposition->value,
+            ]);
+            $serialized = $this->repository->serialize($archived);
+            $archivedRevision = CardRevision::fromContent($serialized);
+        }
+
         if (!$dryRun) {
-            $this->repository->moveFile($source, $destination, $currentRevision);
+            if ($serialized !== null) {
+                $this->repository->atomicWrite($source, $serialized, $currentRevision);
+            }
+            $this->repository->moveFile($source, $destination, $archivedRevision);
         }
 
         $now = new DateTimeImmutable();
-        $card = $this->withRevisionAndSource($current, $currentRevision, $destination);
+        $card = $this->withRevisionAndSource($archived, $archivedRevision, $destination);
 
-        return new MutationResult('archive', $card, $currentRevision, $currentRevision, $dryRun, [], ['*'], $now);
+        return new MutationResult(
+            'archive',
+            $card,
+            $currentRevision,
+            $archivedRevision,
+            $dryRun,
+            [],
+            $disposition === null ? ['*'] : ['*', ArchiveDisposition::FIELD_LABEL],
+            $now,
+        );
     }
 
     public function restore(
@@ -326,16 +357,31 @@ final class CardMutationService
         $currentRevision = $current->revision;
         $this->assertRevision($id, $currentRevision, $expectedRevision);
         $newPath = $this->repository->pathForNewCard($id);
-        $card = $this->withRevisionAndSource($current, $currentRevision, $newPath);
+
+        // A restored card is live again: the reason it was archived no longer applies.
+        $restored = $current;
+        $restoredRevision = $currentRevision;
+        $serialized = null;
+        if (array_key_exists(ArchiveDisposition::FIELD_LABEL, $current->extensionFields)) {
+            $fields = $current->extensionFields;
+            unset($fields[ArchiveDisposition::FIELD_LABEL]);
+            $restored = $current->with(extensionFields: $fields);
+            $serialized = $this->repository->serialize($restored);
+            $restoredRevision = CardRevision::fromContent($serialized);
+        }
+        $card = $this->withRevisionAndSource($restored, $restoredRevision, $newPath);
         $this->assertCardCanBePersisted($card);
 
         if (!$dryRun) {
-            $this->repository->moveFile($archivedPath, $newPath, $currentRevision);
+            if ($serialized !== null) {
+                $this->repository->atomicWrite($archivedPath, $serialized, $currentRevision);
+            }
+            $this->repository->moveFile($archivedPath, $newPath, $restoredRevision);
         }
 
         $now = new DateTimeImmutable();
 
-        return new MutationResult('restore', $card, $currentRevision, $currentRevision, $dryRun, [], ['*'], $now);
+        return new MutationResult('restore', $card, $currentRevision, $restoredRevision, $dryRun, [], ['*'], $now);
     }
 
     /** @return array{0: Card, 1: CardRevision} */

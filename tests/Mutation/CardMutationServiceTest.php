@@ -7,6 +7,7 @@ namespace voku\AgentKanban\Tests\Mutation;
 use PHPUnit\Framework\Attributes\After;
 use PHPUnit\Framework\TestCase;
 use voku\AgentKanban\Config\BoardConfig;
+use voku\AgentKanban\Domain\ArchiveDisposition;
 use voku\AgentKanban\Domain\CardId;
 use voku\AgentKanban\Domain\CardRevision;
 use voku\AgentKanban\Domain\CardStatus;
@@ -292,6 +293,80 @@ final class CardMutationServiceTest extends TestCase
         $service->restore(CardId::fromString('ABC-1'));
 
         self::assertFileExists($root . '/todo/cards/ABC-1.md');
+        self::assertFileDoesNotExist($root . '/todo/archive/ABC-1.md');
+    }
+
+    public function testArchiveWithDispositionRecordsItAndRestoreRemovesIt(): void
+    {
+        $root = $this->tempBoard();
+        $config = new BoardConfig('ABC', archiveDirectory: 'todo/archive');
+        $repository = new MarkdownCardRepository($root, $config);
+        $service = new CardMutationService($root, $config, $repository);
+        $id = CardId::fromString('ABC-1');
+
+        $service->create($id, Lane::fromString('BACKLOG'), CardStatus::fromString(''), 'T');
+        $result = $service->archive($id, disposition: ArchiveDisposition::COMPLETED);
+
+        self::assertFileDoesNotExist($root . '/todo/cards/ABC-1.md');
+        self::assertStringContainsString('- **Archive disposition:** completed', $this->readFile($root . '/todo/archive/ABC-1.md'));
+        self::assertSame(ArchiveDisposition::COMPLETED, $repository->archivedDisposition($id));
+        self::assertSame(CardRevision::fromContent($this->readFile($root . '/todo/archive/ABC-1.md'))->toString(), $result->newRevision->toString());
+
+        $service->restore($id);
+
+        self::assertNull($repository->archivedDisposition($id));
+        self::assertStringNotContainsString('Archive disposition', $this->readFile($root . '/todo/cards/ABC-1.md'));
+    }
+
+    public function testArchiveWithoutDispositionLeavesItUnknown(): void
+    {
+        $root = $this->tempBoard();
+        $config = new BoardConfig('ABC', archiveDirectory: 'todo/archive');
+        $repository = new MarkdownCardRepository($root, $config);
+        $service = new CardMutationService($root, $config, $repository);
+        $id = CardId::fromString('ABC-1');
+
+        self::assertNull($repository->archivedDisposition($id));
+        $service->create($id, Lane::fromString('BACKLOG'), CardStatus::fromString(''), 'T');
+        self::assertNull($repository->archivedDisposition($id));
+        $service->archive($id);
+
+        self::assertNull($repository->archivedDisposition($id));
+        self::assertStringNotContainsString('Archive disposition', $this->readFile($root . '/todo/archive/ABC-1.md'));
+    }
+
+    public function testAnUnknownStoredDispositionFailsClosed(): void
+    {
+        $root = $this->tempBoard();
+        $config = new BoardConfig('ABC', archiveDirectory: 'todo/archive');
+        $repository = new MarkdownCardRepository($root, $config);
+        $service = new CardMutationService($root, $config, $repository);
+        $id = CardId::fromString('ABC-1');
+
+        $service->create($id, Lane::fromString('BACKLOG'), CardStatus::fromString(''), 'T');
+        $service->archive($id, disposition: ArchiveDisposition::DROPPED);
+        self::assertSame(ArchiveDisposition::DROPPED, $repository->archivedDisposition($id));
+        $path = $root . '/todo/archive/ABC-1.md';
+        file_put_contents($path, str_replace('**Archive disposition:** dropped', '**Archive disposition:** done', $this->readFile($path)));
+
+        $this->expectException(ValidationException::class);
+        $repository->archivedDisposition($id);
+    }
+
+    public function testDryRunArchiveWithDispositionWritesNothing(): void
+    {
+        $root = $this->tempBoard();
+        $config = new BoardConfig('ABC', archiveDirectory: 'todo/archive');
+        $repository = new MarkdownCardRepository($root, $config);
+        $service = new CardMutationService($root, $config, $repository);
+        $id = CardId::fromString('ABC-1');
+
+        $service->create($id, Lane::fromString('BACKLOG'), CardStatus::fromString(''), 'T');
+        $before = $this->readFile($root . '/todo/cards/ABC-1.md');
+        $result = $service->archive($id, dryRun: true, disposition: ArchiveDisposition::COMPLETED);
+
+        self::assertTrue($result->dryRun);
+        self::assertSame($before, $this->readFile($root . '/todo/cards/ABC-1.md'));
         self::assertFileDoesNotExist($root . '/todo/archive/ABC-1.md');
     }
 
