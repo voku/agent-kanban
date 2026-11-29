@@ -911,7 +911,7 @@ final class CliApplication
               --format=text|markdown|json   Output format (default: text).
               --dry-run                     Preview a mutation without writing.
               --expected-revision=<sha256>  Optimistic-concurrency check for mutations.
-              --root=<path>                 Board root (default: current directory).
+              --root=<path>                 Board root (default: <cwd>/.agent-loop).
               --config=<path>               Explicit BoardConfig JSON file.
               --board=<id>                  Board to act on when several are configured.
                                             Without it, verify covers every board.

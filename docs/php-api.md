@@ -6,6 +6,9 @@ claim model in depth.
 
 ## Reading a board
 
+The PHP API is always explicit about its root path; it does not inherit the
+CLI's `.agent-loop` default.
+
 ```php
 use voku\AgentKanban\Board;
 use voku\AgentKanban\Config\BoardConfig;

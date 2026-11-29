@@ -9,73 +9,28 @@
 [![GitHub Stars](https://img.shields.io/github/stars/voku/agent-kanban?style=flat-square)](https://github.com/voku/agent-kanban/stargazers)
 [![GitHub Forks](https://img.shields.io/github/forks/voku/agent-kanban?style=flat-square)](https://github.com/voku/agent-kanban/network/members)
 
-A strict PHP library and CLI for **Git-native, coding-agent Kanban boards**:
-human-readable and human-editable Markdown card files, one file per task,
-deterministic parsing and verification, safe conflict-aware mutations, and
-machine-readable (JSON) output for coding agents and CI.
+**Your coding agent does not have to overwrite the board blindly: every card is a plain Markdown file, every change to an existing card can be pinned to the revision it read, and every outcome is an exit code.**
 
-Local-first, offline-capable, auditable through Git, and independent of any
-specific LLM or coding-agent provider.
+You get:
 
-## Where to work in this repository
+- **Stale writes refused.** `card update`, `move`, `claim`, `release`, `archive` and `restore` accept `--expected-revision=<sha256>`; on a mismatch the command exits `3` (conflict) before the file is touched.
+- **Outcomes a script can check.** Documented exit codes `0`–`6` (`verify` exits `4` on failure) and versioned JSON; `--fields=` and `--compact` keep it small enough for a model's context.
+- **Deterministic files.** Fixed field order, normalized newlines and one trailing newline, so card diffs stay small and reviewable in a pull request. No database, no server, no LLM: only PHP 8.3+ and `ext-mbstring`.
 
-Card Markdown is the durable board representation; the library owns its semantics, not approval or execution. Start here for repository changes:
-
-| Concern | Source of truth |
-| --- | --- |
-| Card data and its format | [`src/Domain/`](src/Domain/) and [card format](docs/card-format.md) |
-| Board policy and configuration | [`src/Config/`](src/Config/) and [configuration](docs/configuration.md) |
-| Safe mutations and conflicts | [`src/Mutation/`](src/Mutation/) and [concurrency](docs/concurrency.md) |
-| Queries, validation and verification | [`src/Query/`](src/Query/), [`src/Verification/`](src/Verification/) and [`src/Board.php`](src/Board.php) |
-| CLI / typed consumers | [`src/Cli/`](src/Cli/), [CLI guide](docs/cli.md) and [PHP API](docs/php-api.md) |
-
-A card moving lanes does not approve a Contract, authorize edits, or prove that validation passed.
-
-## What this is
-
-- A typed PHP API (`docs/php-api.md`) plus a standalone CLI
-  (`vendor/bin/agent-kanban`, `docs/cli.md`) for reading, verifying,
-  rendering, and safely mutating a Kanban board made of Markdown card
-  files.
-- A normative card format (`docs/card-format.md`): one Markdown file per
-  card, `- **Field:** value` bullet metadata, deterministic serialization.
-- A configurable board policy (`docs/configuration.md`): lanes, statuses,
-  WIP limits, required fields, transitions — nothing project-specific is
-  hard-coded into the engine.
-- Optional, credential-free comparison against an external tracker like
-  Jira (`docs/external-issues.md`) — bring your own adapter, no network
-  code shipped in this package.
-- A stable foundation to build on: a UI, `voku/agent-loop`'s session
-  orchestration, or your own tooling, all consuming the same typed
-  contracts (`docs/agent-loop-integration.md`).
-
-## What this is not
-
-- Not an agent execution platform: it does not start, run, or talk to
-  LLMs or coding agents.
-- Not a UI: no browser, desktop app, or drag-and-drop board.
-- Not a database: no SQLite/Postgres/server, no event sourcing, no
-  WebSockets, no terminal streaming.
-- Not Git worktree orchestration or PR automation.
-- Not session memory, recall compilation, learning extraction, or
-  cross-package workflow governance — that's `voku/agent-loop`'s job.
-
-See `docs/architecture.md` for the full design and `docs/PLAN.md` for the
-reasoning behind these boundaries.
-
-## Installation
+> Part of [Agent Loop](https://github.com/voku/agent-loop) — a deterministic, local-first workflow for coding agents: approved Contracts, explicit next actions, evidence before "done". This package owns board and card semantics.
 
 ```bash
 composer require voku/agent-kanban
 ```
 
-Requires PHP 8.3+.
+## Quickstart
 
-## Five-minute setup
+The standalone CLI uses `<cwd>/.agent-loop` as its workspace, so the default
+board lives in `.agent-loop/todo/cards/`. Create one card and the board works:
 
 ```bash
-mkdir -p todo/cards
-cat > todo/cards/ABC-1.md <<'MD'
+mkdir -p .agent-loop/todo/cards
+cat > .agent-loop/todo/cards/ABC-1.md <<'MD'
 # ABC-1: Set up the board
 
 - **Ticket:** ABC-1
@@ -93,144 +48,94 @@ vendor/bin/agent-kanban verify
 vendor/bin/agent-kanban card claim ABC-1 --by=codex --move-to-doing
 ```
 
-That's a complete, working board: no `todo/board.md`, no config file
-required (the project prefix `ABC` is inferred from the card filename).
-Add a `todo/kanban.config.json` once you want to customize lanes, WIP
-limits, or required fields — see `docs/configuration.md`.
+Output (timestamps differ; revision hashes shortened here):
 
-## Card file example
+```text
+## Summary
 
-```markdown
-# ITPNG-123: Implement secure form validation
+| Lane | Count |
+| --- | ---: |
+| BACKLOG | 0 |
+| READY | 1 |
+| DOING | 0 |
+| VERIFY | 0 |
+| BLOCKED | 0 |
 
-- **Ticket:** ITPNG-123
-- **Lane:** READY
-- **Status:** Selected
-- **Domain:** Security
-- **Assignee:** Lars Moelleken
-- **Updated:** 2026-06-09T11:32:00+00:00
-- **Summary:** Short summary of the work.
-- **Next:** Write unit tests for the validator.
-- **Validation:** Run make test_unit.
-- **Priority:** 1
-- **Wave:** Wave 1
+_Total: 1 active card(s); 0 done/archived. Format version: 1._
+## WIP Health
 
-## Handoff / Context
-Additional context notes for whoever picks this up next.
+_No WIP limits configured._
 
-## Agent Task Brief
-#### ITPNG-123: Implement secure form validation
-Details an agent needs before starting.
+Board verification passed.
+
+claim ABC-1: f1e9a8bb…59e4 -> b5ec5cc5…b2a5
 ```
 
-Full field reference, escaping rules, and invalid-input behavior:
-`docs/card-format.md`.
+No `board.md` and no config file are required: the project prefix `ABC` is
+inferred from the card filename. Add a `.agent-loop/todo/kanban.config.json`
+once you want custom lanes, WIP limits or required fields
+(see [`docs/configuration.md`](docs/configuration.md)). To keep a board
+somewhere else, for example a historical `todo/` at the repository root, pass
+`--root=<path>` (see [`UPGRADING.md`](UPGRADING.md)).
 
-## Main CLI commands
+## How it works
 
-```bash
-vendor/bin/agent-kanban summary
-vendor/bin/agent-kanban verify --format=json
-vendor/bin/agent-kanban render --lanes=READY,DOING --search=security
-vendor/bin/agent-kanban card show ITPNG-123
-vendor/bin/agent-kanban card claim ITPNG-123 --by=codex --move-to-doing
-vendor/bin/agent-kanban card move ITPNG-123 --to=VERIFY
-vendor/bin/agent-kanban card release ITPNG-123 --by=codex
-```
-
-Full command reference, options, and exit codes: `docs/cli.md`.
-
-### Small JSON for coding agents
-
-A full card object carries every field a card file holds, including the
-unbounded task brief. When the reader is a language model, `--fields=` and
-`--compact` cut a board listing down to what the caller actually reads:
-
-```bash
-vendor/bin/agent-kanban next-pull --format=json --fields=lane,status,priority --compact
-```
-
-```json
-{"schemaVersion":1,"type":"card-list","generatedAt":"2026-07-12T09:00:00+00:00","count":1,"cards":[{"id":"ITPNG-123","lane":"READY","status":"Selected","priority":1}]}
-```
-
-The reduced document is a documented subset of the same `card` shape — same
-`schemaVersion`, same envelope, same key order, `id` always present — so one
-parser handles both. See `docs/cli.md` and `docs/json-format.md`.
-
-## Basic PHP usage
-
-```php
-use voku\AgentKanban\Board;
-use voku\AgentKanban\Config\BoardConfig;
-use voku\AgentKanban\Repository\MarkdownCardRepository;
-use voku\AgentKanban\Query\BoardQueryService;
-use voku\AgentKanban\Verification\BoardVerifier;
-
-$config = BoardConfig::default('ITPNG');
-$repository = new MarkdownCardRepository($rootPath, $config);
-$board = new Board($config, $repository->loadAll(), $repository->resolveCardDirectory());
-
-$next = (new BoardQueryService($board))->nextPullCandidates();
-
-$report = (new BoardVerifier())->verify($board);
-if (!$report->isValid()) {
-    foreach ($report->errors() as $violation) {
-        // $violation->code, ->message, ->severity, ->cardId, ->field, ->file
-    }
-}
-```
-
-Mutating a card:
-
-```php
-use voku\AgentKanban\Mutation\CardMutationService;
-use voku\AgentKanban\Domain\CardId;
-use voku\AgentKanban\Domain\Lane;
-
-$mutation = new CardMutationService($rootPath, $config, $repository);
-$result = $mutation->move(CardId::fromString('ITPNG-123'), Lane::fromString('DOING'), actor: 'codex');
-// $result->newRevision, $result->transition, ...
-```
-
-Full API tour: `docs/php-api.md`.
-
-## Compatibility
-
-- `todo/cards/` (preferred) and `todo/jira/` (legacy) are both read;
-  `todo/cards/` wins in full when both exist. Existing 0.x card files —
-  including the legacy `Fit` field and `Next pull rank` field — keep
-  parsing without any migration.
-- No card file is ever silently rewritten into a new format by reading it.
-- The pre-1.0 `TodoBoardSource`/`TodoBoardVerifier`/`TodoBoardCli` PHP classes
-  and their generated-Markdown-based CLI are **removed**, not deprecated —
-  this project has one known consumer (`voku/agent-loop`) and the maintainer
-  chose a clean break over carrying that implementation forward. See
-  `UPGRADING.md` for the direct replacement for each removed class and CLI
-  command.
+- One card = one Markdown file with `- **Field:** value` bullets
+  ([format spec](docs/card-format.md)). Humans edit it by hand; agents use the CLI or PHP API.
+- Lanes, statuses, WIP limits, required fields and allowed transitions come from
+  [`BoardConfig`](docs/configuration.md); nothing project-specific is hard-coded.
+- Mutations write atomically under a per-card lock and compare a SHA-256 revision of the bytes
+  they read ([concurrency](docs/concurrency.md)).
+- The package never starts or talks to an agent. A card moving lanes does not approve a
+  Contract or prove validation passed ([boundaries](docs/boundaries.md)).
 
 ## Documentation
 
-- [`docs/architecture.md`](docs/architecture.md) — data flow and design
-- [`docs/card-format.md`](docs/card-format.md) — the card file specification
-- [`docs/configuration.md`](docs/configuration.md) — `BoardConfig` reference
-- [`docs/cli.md`](docs/cli.md) — full CLI command/option/exit-code reference
-- [`docs/php-api.md`](docs/php-api.md) — PHP API tour
-- [`docs/json-format.md`](docs/json-format.md) — versioned JSON output shapes
-- [`docs/concurrency.md`](docs/concurrency.md) — transitions, claims, atomic writes
-- [`docs/external-issues.md`](docs/external-issues.md) — optional Jira-style sync
-- [`docs/agent-loop-integration.md`](docs/agent-loop-integration.md) — integrating with `voku/agent-loop`
-- [`docs/troubleshooting.md`](docs/troubleshooting.md) — common errors and fixes
-- [`UPGRADING.md`](UPGRADING.md) — migrating from 0.x
-- [`CHANGELOG.md`](CHANGELOG.md), [`CONTRIBUTING.md`](CONTRIBUTING.md), [`SECURITY.md`](SECURITY.md)
+| I want to… | Read |
+| --- | --- |
+| Write or review a card file | [`docs/card-format.md`](docs/card-format.md) |
+| Configure lanes, WIP limits and transitions | [`docs/configuration.md`](docs/configuration.md) |
+| Look up a command, option or exit code | [`docs/cli.md`](docs/cli.md) |
+| Parse the JSON output, or keep it small for an agent | [`docs/json-format.md`](docs/json-format.md), [`docs/cli.md#keeping-json-output-small`](docs/cli.md#keeping-json-output-small) |
+| Use the board from PHP | [`docs/php-api.md`](docs/php-api.md) |
+| Understand revisions, claims and atomic writes | [`docs/concurrency.md`](docs/concurrency.md) |
+| See what this package is and is not | [`docs/boundaries.md`](docs/boundaries.md), [`docs/architecture.md`](docs/architecture.md) |
+| Compare cards with Jira or another tracker | [`docs/external-issues.md`](docs/external-issues.md) |
+| Plug the board into `voku/agent-loop` | [`docs/agent-loop-integration.md`](docs/agent-loop-integration.md) |
+| Upgrade from 0.x or a root-level `todo/` | [`UPGRADING.md`](UPGRADING.md), [`docs/compatibility.md`](docs/compatibility.md) |
+| Fix an error message | [`docs/troubleshooting.md`](docs/troubleshooting.md) |
+| Browse every page | [`docs/README.md`](docs/README.md) |
+| Follow releases or contribute | [`CHANGELOG.md`](CHANGELOG.md), [`CONTRIBUTING.md`](CONTRIBUTING.md), [`SECURITY.md`](SECURITY.md) |
+
+## Part of the Agent Loop toolchain
+
+Each package owns one concern and can be used on its own. [`voku/agent-loop`](https://github.com/voku/agent-loop) composes them into one governed workflow.
+
+| Package | Owns |
+| --- | --- |
+| [agent-loop](https://github.com/voku/agent-loop) | Task Contracts, lifecycle, next actions, validation and review gates |
+| **[agent-kanban](https://github.com/voku/agent-kanban)** | Git-native Markdown board and card semantics |
+| [agent-session](https://github.com/voku/agent-session) | Per-task working memory, decisions and checkpoints |
+| [agent-map](https://github.com/voku/agent-map) | Read-only repository symbol maps and typed edit plans |
+| [agent-edit](https://github.com/voku/agent-edit) | Transactional, verified application of edit plans |
+| [agent-graph](https://github.com/voku/agent-graph) | Deterministic SQLite graph index and runtime |
+| [agent-recall-compiler](https://github.com/voku/agent-recall-compiler) | Bounded task context (Recall) and prompt recipes |
+| [agent-learning](https://github.com/voku/agent-learning) | Reviewable findings, proposals and durable guidance |
+| [agent-skills](https://github.com/voku/agent-skills) | Portable engineering skills for coding agents |
+| [agent-ui](https://github.com/voku/agent-ui) | Local server-rendered control plane for humans |
+| [agent-decision](https://github.com/voku/agent-decision) | Experimental bounded, advisory-only decision helper |
+| [agent-dotfiles](https://github.com/voku/agent-dotfiles) | Shell dotfiles for non-interactive agent shells |
 
 ## Development
 
 ```bash
 composer install
-composer test       # PHPUnit
-composer phpstan    # PHPStan, max level
-composer cs-check    # php-cs-fixer, dry-run
-composer cs-fix      # php-cs-fixer, apply fixes
-composer ci          # everything composer ci runs in CI
+composer ci   # validate --strict + PHPUnit + PHPStan (max level) + php-cs-fixer check, as in CI
 ```
+
+Individual scripts and where each concern lives: [`docs/development.md`](docs/development.md).
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) before opening a pull request.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

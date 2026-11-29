@@ -127,7 +127,7 @@ trace.
 | `--compact` | Drop pretty-print whitespace from JSON output. Requires `--format=json`. See "Keeping JSON output small". |
 | `--dry-run` | For any `card` mutation command: validate and compute the result, but never write. |
 | `--expected-revision=<sha256>` | Optimistic-concurrency check; the command fails with a conflict if the card's current revision does not match. |
-| `--root=<path>` | Board root directory. Default: current working directory. |
+| `--root=<path>` | Board root directory. Default: `<cwd>/.agent-loop` (since 0.3.0); pass `--root=.` for a board at the project root. |
 | `--config=<path>` | Explicit `BoardConfig` JSON file. See `docs/configuration.md` for the default resolution order when omitted. |
 
 ## Exit codes
