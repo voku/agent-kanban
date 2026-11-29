@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+## 0.4.10 - 2026-11-29
+
 ### Added
 
 - `card archive <ID> --disposition=completed|dropped` records why a card left the board, as `- **Archive disposition:** …` in the archived file (`CardMutationService::archive(..., disposition:)`, enum `ArchiveDisposition`). `MarkdownCardRepository::archivedDisposition(CardId): ?ArchiveDisposition` reads it: null when the card is not archived or was archived without a disposition (every earlier archive), so a consumer never reads an old archive as completed; an unknown stored value throws `ValidationException`. `card restore` removes the field. A consumer such as voku/agent-loop can tell finished work kept on record from dropped or unknown work (voku/agent-loop#1325).
