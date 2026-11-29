@@ -9,7 +9,7 @@
 [![GitHub Stars](https://img.shields.io/github/stars/voku/agent-kanban?style=flat-square)](https://github.com/voku/agent-kanban/stargazers)
 [![GitHub Forks](https://img.shields.io/github/forks/voku/agent-kanban?style=flat-square)](https://github.com/voku/agent-kanban/network/members)
 
-**Your coding agent cannot quietly overwrite the board: every card is a plain Markdown file, every write can be pinned to the revision it read, and every outcome is an exit code.**
+**Your coding agent does not have to overwrite the board blindly: every card is a plain Markdown file, every change to an existing card can be pinned to the revision it read, and every outcome is an exit code.**
 
 You get:
 
