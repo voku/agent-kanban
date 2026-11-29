@@ -55,6 +55,23 @@ final class ArchivedSummaryTest extends TestCase
         self::assertFileExists($root . '/todo/cards/ABC-1.md');
     }
 
+    public function testArchiveCliRecordsTheDispositionAndRejectsAnUnknownOne(): void
+    {
+        $root = $this->boardWithArchive();
+
+        $unknown = $this->runCli(['card', 'archive', 'ABC-1', '--disposition=done'], $root);
+        self::assertSame(1, $unknown['exitCode']);
+        self::assertStringContainsString('Unsupported archive disposition', $unknown['stdout'] . $unknown['stderr']);
+        self::assertFileExists($root . '/todo/cards/ABC-1.md');
+
+        $archive = $this->runCli(['card', 'archive', 'ABC-1', '--disposition=completed'], $root);
+        self::assertSame(0, $archive['exitCode'], $archive['stdout'] . $archive['stderr']);
+        self::assertStringContainsString(
+            '- **Archive disposition:** completed',
+            (string) file_get_contents($root . '/todo/archive/ABC-1.md'),
+        );
+    }
+
     public function testSummaryCountsCaseDistinctDuplicateCardIdOnlyOnce(): void
     {
         $root = $this->boardWithArchive();
