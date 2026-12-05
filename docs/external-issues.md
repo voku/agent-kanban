@@ -39,6 +39,40 @@ compares a card explicitly pointed at a *different* tracker against this
 one's remote records; cards with no explicit reference still match by ID
 regardless of `$system`.
 
+## Deciding on one card's issue: `CardIssueObserver`
+
+`ExternalIssueComparator` is a reporting view: a local card whose key the
+active query does not return is reported as `no-longer-active-remotely`. A
+filtered or paged query, a local-only card or an unreadable issue looks the
+same, so that report is not proof that the issue was closed.
+
+A consumer that must decide on one card (for example a host that stops work
+whose issue was closed) uses
+`CardIssueObserver::observe(Card $card, ExternalIssueProvider $provider, string $query, ?array $activeIssues = null): CardIssueObservation`:
+
+| Situation | `status` | `source` |
+| --- | --- | --- |
+| The provider also implements `ExternalIssueStatusLookup` | its explicit answer: `active`, `inactive` or `unknown` | `status_lookup` |
+| The key is in the active query | `active` | `active_query` |
+| The key is absent from the active query | `unknown`, never `inactive` | `absent_from_query` |
+| The card's explicit reference names another system | `null` | `null` |
+
+`basis` says how the key was chosen: `explicit_reference` (the card's
+`External issue` field) or `card_id` (no explicit reference; the card id is
+used as the key). Only an explicit `ExternalIssueStatusLookup::issueStatus()`
+answer yields `inactive`. Provider exceptions are not caught, so the caller
+decides how to fail closed. The comparator and `external-sync` are unchanged.
+
+```php
+interface ExternalIssueStatusLookup
+{
+    public function issueStatus(string $key): ExternalIssueStatus; // Active, Inactive or Unknown
+}
+```
+
+An adapter implements it next to `ExternalIssueProvider` when its tracker can
+answer for one key (for Jira: read the issue and map its status category).
+
 ## Drift categories
 
 `ExternalIssueDrift::entries` is a flat `list<ExternalIssueDriftEntry>`, each

@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Added
+
+- `CardIssueObserver::observe()` reports whether the issue one card points at is still active, as a typed `CardIssueObservation` (`status`, `basis`, `source`). Absence from a filtered or paged active query is `unknown`, never closure; only the new optional adapter interface `ExternalIssueStatusLookup::issueStatus(string $key): ExternalIssueStatus` (`active`, `inactive`, `unknown`) yields `inactive`. A card whose explicit reference names another system is not observed, and a card without an explicit reference is marked `basis: card_id`. `ExternalIssueComparator` and `external-sync` keep their reporting semantics (voku/agent-loop#1479).
+
 ## 0.4.11 - 2026-11-29
 
 ### Fixed
