@@ -19,7 +19,7 @@ final class CardIssueObserver
 {
     /**
      * @param list<ExternalIssueRecord>|null $activeIssues the provider's answer for $query when the caller already
-     *                                                       fetched it; fetched here when null and needed
+     *                                                     fetched it; fetched here when null and needed
      */
     public function observe(Card $card, ExternalIssueProvider $provider, string $query, ?array $activeIssues = null): CardIssueObservation
     {
