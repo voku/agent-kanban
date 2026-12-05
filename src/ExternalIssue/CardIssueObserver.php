@@ -29,7 +29,7 @@ final class CardIssueObserver
         if ($reference !== null && $reference->system !== $system) {
             return new CardIssueObservation($cardId, $system, $reference->key, CardIssueObservation::BASIS_OTHER_SYSTEM, null, null);
         }
-        $key = $reference?->key ?? $cardId;
+        $key = $reference === null ? $cardId : $reference->key;
         $basis = $reference === null ? CardIssueObservation::BASIS_CARD_ID : CardIssueObservation::BASIS_EXPLICIT_REFERENCE;
 
         if ($provider instanceof ExternalIssueStatusLookup) {
