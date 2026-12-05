@@ -2,11 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 0.5.0 - 2026-12-05
 
 ### Added
 
 - `CardIssueObserver::observe()` reports whether the issue one card points at is still active, as a typed `CardIssueObservation` (`status`, `basis`, `source`). Absence from a filtered or paged active query is `unknown`, never closure; only the new optional adapter interface `ExternalIssueStatusLookup::issueStatus(string $key): ExternalIssueStatus` (`active`, `inactive`, `unknown`) yields `inactive`. A card whose explicit reference names another system is not observed, and a card without an explicit reference is marked `basis: card_id`. `ExternalIssueComparator` and `external-sync` keep their reporting semantics (voku/agent-loop#1479).
+
+### Changed
+
+- `agent-kanban --help` states the real standalone `--root` default, `<cwd>/.agent-loop`, as `docs/cli.md` now does too. No behaviour changed.
+- The README now leads with the deterministic guarantees, and its reference material moved into `docs/` (`boundaries.md`, `compatibility.md`, `development.md`, `docs/README.md`).
 
 ## 0.4.11 - 2026-11-29
 
