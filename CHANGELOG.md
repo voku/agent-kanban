@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.5.1 - 2026-12-08
+
+### Added
+
+- `CardId::tryFromString(string $value): ?self` returns null where `fromString()` throws, for callers that must treat "no card ID" as an expected answer. An example is a task id that may or may not name a card (voku/agent-loop#1607). Both methods share one private validation, so the format, the normalisation, the NUL check and the `PHP_INT_MAX` limit cannot drift apart.
+
 ## 0.5.0 - 2026-12-05
 
 ### Added

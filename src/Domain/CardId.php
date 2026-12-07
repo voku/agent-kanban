@@ -27,26 +27,42 @@ final readonly class CardId
 
     public static function fromString(string $value): self
     {
+        $id = self::parse($value);
+        if (is_string($id)) {
+            throw new ValidationException($id, field: 'id');
+        }
+
+        return $id;
+    }
+
+    /**
+     * Like {@see self::fromString()}, for callers where a value that is no card ID is an expected answer
+     * (for example, a task id that may or may not name a card): null instead of an exception.
+     */
+    public static function tryFromString(string $value): ?self
+    {
+        $id = self::parse($value);
+
+        return $id instanceof self ? $id : null;
+    }
+
+    /** The one validation behind both entry points: the card ID, or why the value is none. */
+    private static function parse(string $value): self|string
+    {
         if (str_contains($value, "\0")) {
-            throw new ValidationException('Card ID must not contain NUL bytes.', field: 'id');
+            return 'Card ID must not contain NUL bytes.';
         }
 
         $normalized = strtoupper(trim($value));
         if (preg_match(self::PATTERN, $normalized, $matches) !== 1) {
-            throw new ValidationException(
-                sprintf('Invalid card ID "%s": expected format PREFIX-NUMBER (e.g. ABC-123).', $value),
-                field: 'id',
-            );
+            return sprintf('Invalid card ID "%s": expected format PREFIX-NUMBER (e.g. ABC-123).', $value);
         }
 
         // The pattern forbids leading zeros, so a round trip through int is exact
         // unless the number exceeds PHP_INT_MAX (which `(int)` would saturate).
         $number = (int) $matches[2];
         if ((string) $number !== $matches[2]) {
-            throw new ValidationException(
-                sprintf('Invalid card ID "%s": the number must not exceed %d.', $value, PHP_INT_MAX),
-                field: 'id',
-            );
+            return sprintf('Invalid card ID "%s": the number must not exceed %d.', $value, PHP_INT_MAX);
         }
 
         return new self($normalized, $matches[1], $number);
