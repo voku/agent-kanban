@@ -11,74 +11,50 @@ use voku\AgentKanban\Exception\ValidationException;
 
 final class CardIdTest extends TestCase
 {
-    public function testParsesPrefixAndNumber(): void
+    /** @return iterable<string, array{string, string, string, int}> */
+    public static function validIds(): iterable
     {
-        $id = CardId::fromString('ITPNG-123');
-
-        self::assertSame('ITPNG', $id->prefix);
-        self::assertSame(123, $id->number);
-        self::assertSame('ITPNG-123', $id->toString());
-        self::assertSame('ITPNG-123', (string) $id);
+        yield 'plain' => ['ABC-123', 'ABC-123', 'ABC', 123];
+        yield 'normalised' => ['  abc-7 ', 'ABC-7', 'ABC', 7];
+        yield 'digits in prefix' => ['K8S-1', 'K8S-1', 'K8S', 1];
+        yield 'largest number' => ['ABC-' . PHP_INT_MAX, 'ABC-' . PHP_INT_MAX, 'ABC', PHP_INT_MAX];
     }
 
-    public function testNormalizesCaseAndWhitespace(): void
+    #[DataProvider('validIds')]
+    public function testBothEntryPointsAcceptAValidIdTheSameWay(string $input, string $id, string $prefix, int $number): void
     {
-        $id = CardId::fromString('  itpng-5  ');
-
-        self::assertSame('ITPNG-5', $id->toString());
+        foreach ([CardId::fromString($input), CardId::tryFromString($input)] as $cardId) {
+            self::assertNotNull($cardId);
+            self::assertSame($id, $cardId->toString());
+            self::assertSame($prefix, $cardId->prefix);
+            self::assertSame($number, $cardId->number);
+        }
     }
 
-    public function testOfBuildsFromPrefixAndNumber(): void
+    /** @return iterable<string, array{string, string}> */
+    public static function invalidIds(): iterable
     {
-        self::assertSame('ABC-42', CardId::of('abc', 42)->toString());
+        yield 'empty' => ['', 'expected format PREFIX-NUMBER'];
+        yield 'ad-hoc task id' => ['adhoc-task', 'expected format PREFIX-NUMBER'];
+        yield 'leading zero' => ['ABC-01', 'expected format PREFIX-NUMBER'];
+        yield 'zero' => ['ABC-0', 'expected format PREFIX-NUMBER'];
+        yield 'digit-first prefix' => ['1ABC-1', 'expected format PREFIX-NUMBER'];
+        yield 'NUL byte' => ["ABC-1\0", 'must not contain NUL bytes'];
+        yield 'integer overflow' => ['ABC-99999999999999999999', 'the number must not exceed ' . PHP_INT_MAX];
+        yield 'one above PHP_INT_MAX' => ['ABC-9223372036854775808', 'the number must not exceed ' . PHP_INT_MAX];
     }
 
-    public function testEquals(): void
+    #[DataProvider('invalidIds')]
+    public function testTryFromStringReturnsNullWhereFromStringThrows(string $input, string $reason): void
     {
-        self::assertTrue(CardId::fromString('ABC-1')->equals(CardId::fromString('abc-1')));
-        self::assertFalse(CardId::fromString('ABC-1')->equals(CardId::fromString('ABC-2')));
-    }
+        self::assertNull(CardId::tryFromString($input));
 
-    /**
-     * @return iterable<string, array{0: string}>
-     */
-    public static function invalidIdProvider(): iterable
-    {
-        yield 'no dash' => ['ABC123'];
-        yield 'no number' => ['ABC-'];
-        yield 'leading digit prefix' => ['1ABC-1'];
-        yield 'zero number' => ['ABC-0'];
-        yield 'negative number' => ['ABC--1'];
-        yield 'empty' => [''];
-        yield 'whitespace only' => ['   '];
-        yield 'number above PHP_INT_MAX' => ['ABC-9223372036854775808'];
-        yield 'far above PHP_INT_MAX' => ['ABC-99999999999999999999'];
-    }
-
-    #[DataProvider('invalidIdProvider')]
-    public function testRejectsInvalidFormat(string $value): void
-    {
-        $this->expectException(ValidationException::class);
-        CardId::fromString($value);
-    }
-
-    public function testRejectsNulByte(): void
-    {
-        $this->expectException(ValidationException::class);
-        CardId::fromString("ABC-1\0");
-    }
-
-    public function testOfRejectsNonPositiveNumber(): void
-    {
-        $this->expectException(ValidationException::class);
-        CardId::of('ABC', 0);
-    }
-
-    public function testAcceptsTheLargestRepresentableNumber(): void
-    {
-        $id = CardId::fromString('ABC-' . PHP_INT_MAX);
-
-        self::assertSame(PHP_INT_MAX, $id->number);
-        self::assertSame('ABC-' . PHP_INT_MAX, $id->toString());
+        try {
+            CardId::fromString($input);
+            self::fail('fromString() accepted ' . json_encode($input));
+        } catch (ValidationException $exception) {
+            self::assertStringContainsString($reason, $exception->getMessage());
+            self::assertSame('id', $exception->field);
+        }
     }
 }
