@@ -294,7 +294,14 @@ final class CardMutationService
         ?CardRevision $expectedRevision = null,
         bool $dryRun = false,
         ?ArchiveDisposition $disposition = null,
+        ?string $archivedBy = null,
     ): MutationResult {
+        if ($archivedBy !== null) {
+            $archivedBy = trim($archivedBy);
+            if ($archivedBy === '' || preg_match('/[\x00-\x1F\x7F]/', $archivedBy) === 1 || mb_strlen($archivedBy) > 200) {
+                throw new ValidationException('The archiver name must be one non-empty line of at most 200 characters.', field: 'archived by');
+            }
+        }
         if ($this->config->archiveDirectory === null) {
             throw new ConfigurationException('No archiveDirectory is configured for this board.');
         }
@@ -308,10 +315,14 @@ final class CardMutationService
         $archived = $current;
         $archivedRevision = $currentRevision;
         $serialized = null;
-        if ($disposition !== null) {
+        $recorded = [
+            ...($disposition === null ? [] : [ArchiveDisposition::FIELD_LABEL => $disposition->value]),
+            ...($archivedBy === null ? [] : [ArchiveDisposition::ARCHIVED_BY_LABEL => $archivedBy]),
+        ];
+        if ($recorded !== []) {
             $archived = $current->with(extensionFields: [
                 ...$current->extensionFields,
-                ArchiveDisposition::FIELD_LABEL => $disposition->value,
+                ...$recorded,
             ]);
             $serialized = $this->repository->serialize($archived);
             $archivedRevision = CardRevision::fromContent($serialized);
@@ -334,7 +345,7 @@ final class CardMutationService
             $archivedRevision,
             $dryRun,
             [],
-            $disposition === null ? ['*'] : ['*', ArchiveDisposition::FIELD_LABEL],
+            ['*', ...array_keys($recorded)],
             $now,
         );
     }
@@ -362,9 +373,10 @@ final class CardMutationService
         $restored = $current;
         $restoredRevision = $currentRevision;
         $serialized = null;
-        if (array_key_exists(ArchiveDisposition::FIELD_LABEL, $current->extensionFields)) {
+        if (array_key_exists(ArchiveDisposition::FIELD_LABEL, $current->extensionFields)
+            || array_key_exists(ArchiveDisposition::ARCHIVED_BY_LABEL, $current->extensionFields)) {
             $fields = $current->extensionFields;
-            unset($fields[ArchiveDisposition::FIELD_LABEL]);
+            unset($fields[ArchiveDisposition::FIELD_LABEL], $fields[ArchiveDisposition::ARCHIVED_BY_LABEL]);
             $restored = $current->with(extensionFields: $fields);
             $serialized = $this->repository->serialize($restored);
             $restoredRevision = CardRevision::fromContent($serialized);
