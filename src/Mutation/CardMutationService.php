@@ -319,20 +319,22 @@ final class CardMutationService
             ...($disposition === null ? [] : [ArchiveDisposition::FIELD_LABEL => $disposition->value]),
             ...($archivedBy === null ? [] : [ArchiveDisposition::ARCHIVED_BY_LABEL => $archivedBy]),
         ];
-        if ($recorded !== []) {
-            $archived = $current->with(extensionFields: [
-                ...$current->extensionFields,
-                ...$recorded,
-            ]);
+        // The archive fields describe this archive only: a value left on the card by an earlier one is dropped.
+        $fields = $current->extensionFields;
+        unset($fields[ArchiveDisposition::FIELD_LABEL], $fields[ArchiveDisposition::ARCHIVED_BY_LABEL]);
+        $fields = [...$fields, ...$recorded];
+        if ($fields !== $current->extensionFields) {
+            $archived = $current->with(extensionFields: $fields);
             $serialized = $this->repository->serialize($archived);
             $archivedRevision = CardRevision::fromContent($serialized);
         }
 
         if (!$dryRun) {
+            // Move first: a refused move leaves the active card exactly as it was.
+            $this->repository->moveFile($source, $destination, $currentRevision);
             if ($serialized !== null) {
-                $this->repository->atomicWrite($source, $serialized, $currentRevision);
+                $this->repository->atomicWrite($destination, $serialized, $currentRevision);
             }
-            $this->repository->moveFile($source, $destination, $archivedRevision);
         }
 
         $now = new DateTimeImmutable();
@@ -385,10 +387,11 @@ final class CardMutationService
         $this->assertCardCanBePersisted($card);
 
         if (!$dryRun) {
+            // Move first: a refused move (the active card exists) leaves the archived card and its fields intact.
+            $this->repository->moveFile($archivedPath, $newPath, $currentRevision);
             if ($serialized !== null) {
-                $this->repository->atomicWrite($archivedPath, $serialized, $currentRevision);
+                $this->repository->atomicWrite($newPath, $serialized, $currentRevision);
             }
-            $this->repository->moveFile($archivedPath, $newPath, $restoredRevision);
         }
 
         $now = new DateTimeImmutable();
