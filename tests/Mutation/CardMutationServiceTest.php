@@ -281,6 +281,23 @@ final class CardMutationServiceTest extends TestCase
         self::assertStringNotContainsString('Moved', $this->readFile($root . '/todo/cards/ABC-1.md'));
     }
 
+    public function testAMoveToTheCardsOwnLaneKeepsTheLastMover(): void
+    {
+        $root = $this->tempBoard();
+        $service = $this->service($root);
+        $id = CardId::fromString('ABC-1');
+        $service->create($id, Lane::fromString('READY'), CardStatus::fromString(''), 'T', taskBrief: 'Brief');
+        $service->move($id, Lane::fromString('DOING'), actor: 'Lars');
+
+        foreach (['Kim', null] as $actor) {
+            $stay = $service->move($id, Lane::fromString('DOING'), actor: $actor);
+
+            self::assertSame('Lars', CardMove::movedBy($stay->card), 'the card did not move');
+            self::assertSame('READY', CardMove::movedFrom($stay->card)?->toString());
+            self::assertSame(['lane'], $stay->changedFields);
+        }
+    }
+
     public function testAMultiLineMoverIsRefusedBeforeTheCardChanges(): void
     {
         $root = $this->tempBoard();

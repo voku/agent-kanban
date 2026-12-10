@@ -167,7 +167,8 @@ final class CardMutationService
         $this->transitionPolicy->validate($current->lane, $to);
 
         $now = new DateTimeImmutable();
-        $fields = $this->withMover($current, $actor);
+        // A request for the lane the card is already in moves nothing, so the last mover stays recorded.
+        $fields = $to->equals($current->lane) ? $current->extensionFields : $this->withMover($current, $actor);
         $result = $this->writeUpdatedCard(
             'move',
             $current,
