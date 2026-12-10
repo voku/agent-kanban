@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.5.3 - 2026-12-10
+
+### Added
+
+- `card move <ID> --to=<LANE> --actor=<name>` records who moved the card as `- **Moved by:** <name>` and the lane it left as `- **Moved from:** <lane>`; `CardMove::movedBy(Card): ?string` and `CardMove::movedFrom(Card): ?Lane` read them. A move without an actor removes both, so they never describe an earlier move. A claim that moves the card to DOING records the claimant the same way. A move to the lane the card is already in keeps the last mover. An empty, multi-line or longer than 200 characters actor is refused before the card changes. The board stores the name and judges nothing. agent-loop uses it to leave a card a named human moved out of DOING where the human put it (voku/agent-loop#1406).
+
 ## 0.5.2 - 2026-12-09
 
 ### Added

@@ -11,6 +11,7 @@ use voku\AgentKanban\Domain\ArchiveDisposition;
 use voku\AgentKanban\Domain\Card;
 use voku\AgentKanban\Domain\CardCollection;
 use voku\AgentKanban\Domain\CardId;
+use voku\AgentKanban\Domain\CardMove;
 use voku\AgentKanban\Domain\CardRevision;
 use voku\AgentKanban\Domain\CardStatus;
 use voku\AgentKanban\Domain\Claim;
@@ -160,19 +161,22 @@ final class CardMutationService
         ?CardRevision $expectedRevision = null,
         bool $dryRun = false,
     ): MutationResult {
+        $actor = $this->attributionName($actor, 'actor');
         [$current, $currentRevision] = $this->loadCurrent($id);
         $this->assertRevision($id, $currentRevision, $expectedRevision);
         $this->transitionPolicy->validate($current->lane, $to);
 
         $now = new DateTimeImmutable();
+        // A request for the lane the card is already in moves nothing, so the last mover stays recorded.
+        $fields = $to->equals($current->lane) ? $current->extensionFields : $this->withMover($current, $actor);
         $result = $this->writeUpdatedCard(
             'move',
             $current,
-            $current->with(lane: $to, updatedAt: $now),
+            $current->with(lane: $to, updatedAt: $now, extensionFields: $fields),
             $currentRevision,
             $dryRun,
             [],
-            ['lane'],
+            $fields === $current->extensionFields ? ['lane'] : ['lane', CardMove::MOVED_BY_LABEL, CardMove::MOVED_FROM_LABEL],
             $now,
         );
 
@@ -237,7 +241,14 @@ final class CardMutationService
         }
 
         $claim = new Claim($actor, $now, $expiresAt, $currentRevision);
-        $updated = $current->with(lane: $lane, claim: $claim, updatedAt: $now);
+        $fields = $current->extensionFields;
+        if (!$lane->equals($current->lane)) {
+            // A claim that moves the card is a move by the claiming actor.
+            $fields = $this->withMover($current, $this->attributionName($actor, 'actor'));
+            $changedFields[] = CardMove::MOVED_BY_LABEL;
+            $changedFields[] = CardMove::MOVED_FROM_LABEL;
+        }
+        $updated = $current->with(lane: $lane, claim: $claim, updatedAt: $now, extensionFields: $fields);
 
         return $this->writeUpdatedCard(
             'claim',
@@ -296,12 +307,7 @@ final class CardMutationService
         ?ArchiveDisposition $disposition = null,
         ?string $archivedBy = null,
     ): MutationResult {
-        if ($archivedBy !== null) {
-            $archivedBy = trim($archivedBy);
-            if ($archivedBy === '' || preg_match('/[\x00-\x1F\x7F]/', $archivedBy) === 1 || mb_strlen($archivedBy) > 200) {
-                throw new ValidationException('The archiver name must be one non-empty line of at most 200 characters.', field: 'archived by');
-            }
-        }
+        $archivedBy = $this->attributionName($archivedBy, 'archived by');
         if ($this->config->archiveDirectory === null) {
             throw new ConfigurationException('No archiveDirectory is configured for this board.');
         }
@@ -417,6 +423,41 @@ final class CardMutationService
                 actualRevision: $actual->toString(),
             );
         }
+    }
+
+    /**
+     * A name the board records as attribution: trimmed, one non-empty line of at most 200 characters, so it cannot
+     * inject another card field. Null stays null.
+     */
+    private function attributionName(?string $name, string $field): ?string
+    {
+        if ($name === null) {
+            return null;
+        }
+        $name = trim($name);
+        if ($name === '' || preg_match('/[\x00-\x1F\x7F]/', $name) === 1 || mb_strlen($name) > 200) {
+            throw new ValidationException(sprintf('The %s name must be one non-empty line of at most 200 characters.', $field), field: $field);
+        }
+
+        return $name;
+    }
+
+    /**
+     * The card's fields with `Moved by` and `Moved from` describing this move from the card's current lane, or
+     * without both when the move named nobody, so they never describe an earlier move.
+     *
+     * @return array<string, string>
+     */
+    private function withMover(Card $card, ?string $actor): array
+    {
+        $fields = $card->extensionFields;
+        unset($fields[CardMove::MOVED_BY_LABEL], $fields[CardMove::MOVED_FROM_LABEL]);
+
+        return $actor === null ? $fields : [
+            ...$fields,
+            CardMove::MOVED_BY_LABEL => $actor,
+            CardMove::MOVED_FROM_LABEL => $card->lane->toString(),
+        ];
     }
 
     /**
