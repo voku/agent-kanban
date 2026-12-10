@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.5.5 - 2026-12-10
+
+### Added
+
+- `card restore <ID> --by=<name>` records who brought the card back out of the archive as `- **Restored by:** <name>` and when as `- **Restored at:** <UTC ISO-8601>` on the live card; `CardMutationService::restore(..., restoredBy:)` does the same. `CardRestore::restoredBy(Card): ?string` and `CardRestore::restoredAt(Card): ?DateTimeImmutable` read them (`restoredAt` is null without a name or with a time that is not `DATE_ATOM`). A restore without a name removes both, so they never describe an earlier restore. A lane move keeps them, because the card is still the one that was brought back, and a new archive removes them. The time lets a consumer order the restore against its own records: agent-loop can tell a restore after a Run's close from a card a later close left behind. An empty, multi-line or longer than 200 characters name is refused before anything moves. The name is written into the archived card before it moves and the archive fields are removed after it. A move that fails therefore leaves the archived card with its disposition and archiver, which a retry restores, and a failure after the move leaves a live card that already names who restored it and when. An active card already in place refuses the restore before anything is written. The board stores the name and judges nothing. agent-loop can then tell a card a human restored after its Run closed from one a failed archive left behind, and leave it on the board instead of archiving it again (voku/agent-loop#1406, maintainer decision A).
+
 ## 0.5.4 - 2026-12-10
 
 ### Fixed

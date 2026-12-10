@@ -49,10 +49,11 @@ final class ArchivedSummaryTest extends TestCase
         self::assertSame(1, $this->doneCount($root));
         self::assertFileExists($root . '/todo/archive/ABC-1.md');
 
-        $restore = $this->runCli(['card', 'restore', 'ABC-1'], $root);
-        self::assertSame(0, $restore['exitCode']);
+        $restore = $this->runCli(['card', 'restore', 'ABC-1', '--by=Lars'], $root);
+        self::assertSame(0, $restore['exitCode'], $restore['stdout'] . $restore['stderr']);
         self::assertSame(0, $this->doneCount($root));
         self::assertFileExists($root . '/todo/cards/ABC-1.md');
+        self::assertStringContainsString('- **Restored by:** Lars', (string) file_get_contents($root . '/todo/cards/ABC-1.md'));
     }
 
     public function testArchiveCliRecordsTheDispositionAndRejectsAnUnknownOne(): void

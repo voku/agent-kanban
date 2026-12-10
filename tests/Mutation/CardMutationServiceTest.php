@@ -10,6 +10,7 @@ use voku\AgentKanban\Config\BoardConfig;
 use voku\AgentKanban\Domain\ArchiveDisposition;
 use voku\AgentKanban\Domain\CardId;
 use voku\AgentKanban\Domain\CardMove;
+use voku\AgentKanban\Domain\CardRestore;
 use voku\AgentKanban\Domain\CardRevision;
 use voku\AgentKanban\Domain\CardStatus;
 use voku\AgentKanban\Domain\Claim;
@@ -481,6 +482,186 @@ final class CardMutationServiceTest extends TestCase
         self::assertSame($live, $this->readFile($root . '/todo/cards/ABC-1.md'), 'the live card is untouched');
     }
 
+    public function testANamedRestoreRecordsWhoRestoredTheCard(): void
+    {
+        $root = $this->tempBoard();
+        $config = new BoardConfig('ABC', archiveDirectory: 'todo/archive');
+        $repository = new MarkdownCardRepository($root, $config);
+        $service = new CardMutationService($root, $config, $repository);
+        $id = CardId::fromString('ABC-1');
+        $service->create($id, Lane::fromString('BACKLOG'), CardStatus::fromString(''), 'T');
+        $service->archive($id, disposition: ArchiveDisposition::COMPLETED, archivedBy: 'Lars');
+
+        $before = new \DateTimeImmutable('-1 second');
+        $result = $service->restore($id, restoredBy: '  Ada  ');
+        $after = new \DateTimeImmutable('+1 second');
+
+        $live = $this->readFile($root . '/todo/cards/ABC-1.md');
+        self::assertStringContainsString('- **Restored by:** Ada', $live);
+        self::assertStringNotContainsString('Archived by', $live);
+        self::assertStringNotContainsString('Archive disposition', $live);
+        self::assertSame('Ada', CardRestore::restoredBy($repository->load($id)));
+        $restoredAt = CardRestore::restoredAt($repository->load($id));
+        self::assertNotNull($restoredAt);
+        self::assertSame('+00:00', $restoredAt->format('P'));
+        self::assertGreaterThanOrEqual($before, $restoredAt);
+        self::assertLessThanOrEqual($after, $restoredAt);
+        self::assertSame(['*', CardRestore::RESTORED_BY_LABEL, CardRestore::RESTORED_AT_LABEL], $result->changedFields);
+        self::assertSame(CardRevision::fromContent($live)->toString(), $result->newRevision->toString());
+    }
+
+    public function testTheRestoreNameSurvivesAMoveAndANewArchiveOrUnnamedRestoreRemovesIt(): void
+    {
+        $root = $this->tempBoard();
+        $config = new BoardConfig('ABC', archiveDirectory: 'todo/archive');
+        $repository = new MarkdownCardRepository($root, $config);
+        $service = new CardMutationService($root, $config, $repository);
+        $id = CardId::fromString('ABC-1');
+        $service->create($id, Lane::fromString('BACKLOG'), CardStatus::fromString(''), 'T', taskBrief: 'Brief');
+        $service->archive($id);
+        $service->restore($id, restoredBy: 'Lars');
+
+        $restoredAt = CardRestore::restoredAt($repository->load($id));
+        self::assertNotNull($restoredAt);
+
+        $service->move($id, Lane::fromString('READY'), actor: 'Ada');
+        self::assertSame('Lars', CardRestore::restoredBy($repository->load($id)));
+        self::assertEquals($restoredAt, CardRestore::restoredAt($repository->load($id)));
+
+        $service->archive($id, disposition: ArchiveDisposition::DROPPED, archivedBy: 'Ada');
+        self::assertStringNotContainsString('Restored by', $this->readFile($root . '/todo/archive/ABC-1.md'));
+        self::assertStringNotContainsString('Restored at', $this->readFile($root . '/todo/archive/ABC-1.md'));
+
+        // A restore name left on an archived card (written by hand) does not survive an unnamed restore.
+        $archived = $this->readFile($root . '/todo/archive/ABC-1.md');
+        file_put_contents($root . '/todo/archive/ABC-1.md', str_replace("- **Format version:** 1\n", "- **Format version:** 1\n- **Restored by:** Someone earlier\n- **Restored at:** 2026-01-01T00:00:00+00:00\n", $archived));
+        self::assertSame('Someone earlier', CardRestore::restoredBy($repository->findArchived($id) ?? throw new \LogicException('archived card')));
+        $service->restore($id);
+        self::assertNull(CardRestore::restoredBy($repository->load($id)));
+        self::assertNull(CardRestore::restoredAt($repository->load($id)));
+        self::assertStringNotContainsString('Restored by', $this->readFile($root . '/todo/cards/ABC-1.md'));
+        self::assertStringNotContainsString('Restored at', $this->readFile($root . '/todo/cards/ABC-1.md'));
+    }
+
+    public function testTheRestoreTimeIsReadOnlyWithANameAndAValidTime(): void
+    {
+        $root = $this->tempBoard();
+        $config = new BoardConfig('ABC');
+        $repository = new MarkdownCardRepository($root, $config);
+        $card = static fn (string $fields): string => "# ABC-1: T\n\n- **Ticket:** ABC-1\n- **Lane:** BACKLOG\n- **Status:**\n" . $fields;
+        $id = CardId::fromString('ABC-1');
+
+        file_put_contents($root . '/todo/cards/ABC-1.md', $card("- **Restored by:** Lars\n- **Restored at:** 2026-12-10T18:00:00+00:00\n"));
+        self::assertEquals(new \DateTimeImmutable('2026-12-10T18:00:00+00:00'), CardRestore::restoredAt($repository->load($id)));
+
+        file_put_contents($root . '/todo/cards/ABC-1.md', $card("- **Restored by:** Lars\n- **Restored at:** yesterday\n"));
+        self::assertNull(CardRestore::restoredAt($repository->load($id)));
+
+        file_put_contents($root . '/todo/cards/ABC-1.md', $card("- **Restored at:** 2026-12-10T18:00:00+00:00\n"));
+        self::assertNull(CardRestore::restoredAt($repository->load($id)));
+    }
+
+    public function testAnInvalidRestoreNameRestoresNothing(): void
+    {
+        $root = $this->tempBoard();
+        $config = new BoardConfig('ABC', archiveDirectory: 'todo/archive');
+        $repository = new MarkdownCardRepository($root, $config);
+        $service = new CardMutationService($root, $config, $repository);
+        $id = CardId::fromString('ABC-1');
+        $service->create($id, Lane::fromString('BACKLOG'), CardStatus::fromString(''), 'T');
+        $service->archive($id);
+
+        foreach (['', "Lars\n- **Lane:** DOING", str_repeat('x', 201)] as $name) {
+            try {
+                $service->restore($id, restoredBy: $name);
+                self::fail('Expected ValidationException.');
+            } catch (ValidationException) {
+            }
+        }
+
+        self::assertFileExists($root . '/todo/archive/ABC-1.md');
+        self::assertFileDoesNotExist($root . '/todo/cards/ABC-1.md');
+    }
+
+    public function testADryRunNamedRestoreWritesNothing(): void
+    {
+        $root = $this->tempBoard();
+        $config = new BoardConfig('ABC', archiveDirectory: 'todo/archive');
+        $repository = new MarkdownCardRepository($root, $config);
+        $service = new CardMutationService($root, $config, $repository);
+        $id = CardId::fromString('ABC-1');
+        $service->create($id, Lane::fromString('BACKLOG'), CardStatus::fromString(''), 'T');
+        $service->archive($id);
+        $archived = $this->readFile($root . '/todo/archive/ABC-1.md');
+
+        $result = $service->restore($id, dryRun: true, restoredBy: 'Lars');
+
+        self::assertSame('Lars', CardRestore::restoredBy($result->card));
+        self::assertSame($archived, $this->readFile($root . '/todo/archive/ABC-1.md'));
+        self::assertFileDoesNotExist($root . '/todo/cards/ABC-1.md');
+    }
+
+    /** A failure after the card moved leaves a live card that already names who restored it. */
+    public function testARestoreThatFailsAfterTheMoveLeavesALiveCardNamingTheRestorer(): void
+    {
+        $root = $this->tempBoard();
+        $config = new BoardConfig('ABC', archiveDirectory: 'todo/archive');
+        $repository = new MarkdownCardRepository($root, $config);
+        $service = new CardMutationService($root, $config, $repository);
+        $id = CardId::fromString('ABC-1');
+        $service->create($id, Lane::fromString('BACKLOG'), CardStatus::fromString(''), 'T');
+        $service->archive($id, disposition: ArchiveDisposition::COMPLETED, archivedBy: 'Lars');
+        // The live card cannot be rewritten once it has moved: its lock path is taken.
+        mkdir($root . '/todo/cards/.ABC-1.md.lock', 0o775, true);
+
+        // The failed fopen() of the lock path warns before the repository throws; the warning is the expected failure.
+        set_error_handler(static fn (): bool => true, E_WARNING);
+        try {
+            $service->restore($id, restoredBy: 'Ada');
+            self::fail('Expected the rewrite of the live card to fail.');
+        } catch (AgentKanbanException) {
+        } finally {
+            restore_error_handler();
+        }
+
+        self::assertFileDoesNotExist($root . '/todo/archive/ABC-1.md');
+        self::assertSame('Ada', CardRestore::restoredBy($repository->load($id)));
+        self::assertNotNull(CardRestore::restoredAt($repository->load($id)));
+    }
+
+    /** A move that fails leaves the archived card with its archive fields; a retry restores it. */
+    public function testARestoreWhoseMoveFailsKeepsTheArchivedCardAndARetryRestoresIt(): void
+    {
+        $root = $this->tempBoard();
+        $config = new BoardConfig('ABC', archiveDirectory: 'todo/archive');
+        $repository = new MarkdownCardRepository($root, $config);
+        $service = new CardMutationService($root, $config, $repository);
+        $id = CardId::fromString('ABC-1');
+        $service->create($id, Lane::fromString('BACKLOG'), CardStatus::fromString(''), 'T');
+        $service->archive($id, disposition: ArchiveDisposition::COMPLETED, archivedBy: 'Lars');
+        // The card directory cannot be used: a file stands in its place.
+        rmdir($root . '/todo/cards');
+        file_put_contents($root . '/todo/cards', '');
+
+        try {
+            $service->restore($id, restoredBy: 'Ada');
+            self::fail('Expected the move to fail.');
+        } catch (AgentKanbanException) {
+        }
+
+        self::assertSame(ArchiveDisposition::COMPLETED, $repository->archivedDisposition($id));
+        self::assertSame('Lars', $repository->archivedBy($id));
+
+        unlink($root . '/todo/cards');
+        mkdir($root . '/todo/cards', 0o775);
+        $service->restore($id, restoredBy: 'Ada');
+
+        $live = $this->readFile($root . '/todo/cards/ABC-1.md');
+        self::assertSame('Ada', CardRestore::restoredBy($repository->load($id)));
+        self::assertStringNotContainsString('Archive disposition', $live);
+        self::assertStringNotContainsString('Archived by', $live);
+    }
+
     public function testARefusedRestoreKeepsTheArchiveFields(): void
     {
         $root = $this->tempBoard();
@@ -495,7 +676,7 @@ final class CardMutationServiceTest extends TestCase
         file_put_contents($root . '/todo/cards/ABC-1.md', "# ABC-1: Recreated\n\n- **Lane:** BACKLOG\n- **Status:**\n");
 
         try {
-            $service->restore($id);
+            $service->restore($id, restoredBy: 'Ada');
             self::fail('Expected ConflictException.');
         } catch (ConflictException) {
         }

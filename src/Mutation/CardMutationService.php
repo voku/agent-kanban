@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentKanban\Mutation;
 
 use DateTimeImmutable;
+use DateTimeZone;
 use voku\AgentKanban\Board;
 use voku\AgentKanban\Config\BoardConfig;
 use voku\AgentKanban\Domain\ArchiveDisposition;
@@ -12,6 +13,7 @@ use voku\AgentKanban\Domain\Card;
 use voku\AgentKanban\Domain\CardCollection;
 use voku\AgentKanban\Domain\CardId;
 use voku\AgentKanban\Domain\CardMove;
+use voku\AgentKanban\Domain\CardRestore;
 use voku\AgentKanban\Domain\CardRevision;
 use voku\AgentKanban\Domain\CardStatus;
 use voku\AgentKanban\Domain\Claim;
@@ -325,9 +327,15 @@ final class CardMutationService
             ...($disposition === null ? [] : [ArchiveDisposition::FIELD_LABEL => $disposition->value]),
             ...($archivedBy === null ? [] : [ArchiveDisposition::ARCHIVED_BY_LABEL => $archivedBy]),
         ];
-        // The archive fields describe this archive only: a value left on the card by an earlier one is dropped.
+        // The archive fields describe this archive only: a value left on the card by an earlier one is dropped, and so
+        // is the name of an earlier restore, which no longer describes an archived card.
         $fields = $current->extensionFields;
-        unset($fields[ArchiveDisposition::FIELD_LABEL], $fields[ArchiveDisposition::ARCHIVED_BY_LABEL]);
+        unset(
+            $fields[ArchiveDisposition::FIELD_LABEL],
+            $fields[ArchiveDisposition::ARCHIVED_BY_LABEL],
+            $fields[CardRestore::RESTORED_BY_LABEL],
+            $fields[CardRestore::RESTORED_AT_LABEL],
+        );
         $fields = [...$fields, ...$recorded];
         if ($fields !== $current->extensionFields) {
             $archived = $current->with(extensionFields: $fields);
@@ -366,11 +374,18 @@ final class CardMutationService
         );
     }
 
+    /**
+     * Move a card back out of the archive. The archive fields are removed. With a name, the live card records who
+     * restored it and when (`- **Restored by:** <name>`, `- **Restored at:** <UTC time>`, see {@see CardRestore});
+     * without one, neither stays on it.
+     */
     public function restore(
         CardId $id,
         ?CardRevision $expectedRevision = null,
         bool $dryRun = false,
+        ?string $restoredBy = null,
     ): MutationResult {
+        $restoredBy = $this->attributionName($restoredBy, 'restored by');
         if ($this->config->archiveDirectory === null) {
             throw new ConfigurationException('No archiveDirectory is configured for this board.');
         }
@@ -385,14 +400,29 @@ final class CardMutationService
         $this->assertRevision($id, $currentRevision, $expectedRevision);
         $newPath = $this->repository->pathForNewCard($id);
 
-        // A restored card is live again: the reason it was archived no longer applies.
+        // A restored card is live again: the reason it was archived no longer applies. A named restore records who
+        // brought it back; an unnamed one leaves no name, not even an earlier restore's.
+        $now = new DateTimeImmutable('now', new DateTimeZone('UTC'));
+        $recorded = $restoredBy === null ? [] : [
+            CardRestore::RESTORED_BY_LABEL => $restoredBy,
+            CardRestore::RESTORED_AT_LABEL => $now->format(DATE_ATOM),
+        ];
+        $withoutRestorer = $current->extensionFields;
+        unset($withoutRestorer[CardRestore::RESTORED_BY_LABEL], $withoutRestorer[CardRestore::RESTORED_AT_LABEL]);
+        // Staged in the archive first: the restore name, with the archive fields still in place.
+        $stagedFields = [...$withoutRestorer, ...$recorded];
+        $staged = null;
+        $stagedRevision = $currentRevision;
+        if ($stagedFields !== $current->extensionFields) {
+            $staged = $this->repository->serialize($current->with(extensionFields: $stagedFields));
+            $stagedRevision = CardRevision::fromContent($staged);
+        }
+        $fields = $stagedFields;
+        unset($fields[ArchiveDisposition::FIELD_LABEL], $fields[ArchiveDisposition::ARCHIVED_BY_LABEL]);
         $restored = $current;
         $restoredRevision = $currentRevision;
         $serialized = null;
-        if (array_key_exists(ArchiveDisposition::FIELD_LABEL, $current->extensionFields)
-            || array_key_exists(ArchiveDisposition::ARCHIVED_BY_LABEL, $current->extensionFields)) {
-            $fields = $current->extensionFields;
-            unset($fields[ArchiveDisposition::FIELD_LABEL], $fields[ArchiveDisposition::ARCHIVED_BY_LABEL]);
+        if ($fields !== $current->extensionFields) {
             $restored = $current->with(extensionFields: $fields);
             $serialized = $this->repository->serialize($restored);
             $restoredRevision = CardRevision::fromContent($serialized);
@@ -401,16 +431,28 @@ final class CardMutationService
         $this->assertCardCanBePersisted($card);
 
         if (!$dryRun) {
-            // Move first: a refused move (the active card exists) leaves the archived card and its fields intact.
-            $this->repository->moveFile($archivedPath, $newPath, $currentRevision);
-            if ($serialized !== null) {
-                $this->repository->atomicWrite($newPath, $serialized, $currentRevision);
+            // An active card already there refuses the restore before anything is written: the archived card stays as
+            // it was.
+            if (file_exists($newPath)) {
+                throw new ConflictException(
+                    sprintf('Destination already exists: %s/%s.md', $this->config->cardDirectory, $id->toString()),
+                    cardId: $id->toString(),
+                );
+            }
+            // The restore name and time go into the archived card first, then the card moves, then the archive
+            // fields are removed. A failed move leaves the archived card with its archive fields, which a retry
+            // restores (the staged restore fields stay on it until then; the retry replaces or removes them); a
+            // failure after the move leaves a live card that already names who restored it and when.
+            if ($staged !== null) {
+                $this->repository->atomicWrite($archivedPath, $staged, $currentRevision);
+            }
+            $this->repository->moveFile($archivedPath, $newPath, $stagedRevision);
+            if ($serialized !== null && $serialized !== $staged) {
+                $this->repository->atomicWrite($newPath, $serialized, $stagedRevision);
             }
         }
 
-        $now = new DateTimeImmutable();
-
-        return new MutationResult('restore', $card, $currentRevision, $restoredRevision, $dryRun, [], ['*'], $now);
+        return new MutationResult('restore', $card, $currentRevision, $restoredRevision, $dryRun, [], ['*', ...array_keys($recorded)], $now);
     }
 
     /** @return array{0: Card, 1: CardRevision} */
