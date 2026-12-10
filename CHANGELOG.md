@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.5.2 - 2026-12-09
+
+### Added
+
+- `card archive <ID> --by=<name>` records who archived a card as `- **Archived by:** <name>` in the archived file, next to the optional disposition. In PHP: `CardMutationService::archive(..., archivedBy: <name>)`, and `MarkdownCardRepository::archivedBy(CardId): ?string` reads it back. An empty, multi-line or longer than 200 characters name is refused before the card moves, and `restore` removes the field together with the disposition. The board stores the name and judges nothing: agent-loop can let a named human's archive close the governed Run, which is a decision Loop owns (voku/agent-loop#1406).
+
+### Fixed
+
+- `card archive` and `card restore` now move the card before they write its archive fields. A refused move, for example a card that already exists at the destination, therefore leaves both files as they were. Before, a refused `restore` had already removed `Archive disposition` from the archived card. An archive also drops archive fields an earlier archive left on the card, so `Archived by` always names this archive's human or is absent.
+
 ## 0.5.1 - 2026-12-08
 
 ### Added

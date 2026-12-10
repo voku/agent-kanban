@@ -278,6 +278,21 @@ final class MarkdownCardRepository
         return $value === null ? null : ArchiveDisposition::fromString($value);
     }
 
+    /**
+     * Who the archive of this card named (`card archive --by`), or null when the card is not archived or the archive
+     * named nobody. The value is what the archive recorded, not a verified identity.
+     */
+    public function archivedBy(CardId $id): ?string
+    {
+        $value = $this->findArchived($id)?->extensionFields[ArchiveDisposition::ARCHIVED_BY_LABEL] ?? null;
+        if ($value === null) {
+            return null;
+        }
+        $value = trim($value);
+
+        return $value === '' ? null : $value;
+    }
+
     public function pathForNewCard(CardId $id): string
     {
         return $this->absolutePath($this->config->cardDirectory . '/' . $id->toString() . '.md');

@@ -318,6 +318,129 @@ final class CardMutationServiceTest extends TestCase
         self::assertStringNotContainsString('Archive disposition', $this->readFile($root . '/todo/cards/ABC-1.md'));
     }
 
+    public function testArchiveRecordsWhoArchivedAndRestoreRemovesIt(): void
+    {
+        $root = $this->tempBoard();
+        $config = new BoardConfig('ABC', archiveDirectory: 'todo/archive');
+        $repository = new MarkdownCardRepository($root, $config);
+        $service = new CardMutationService($root, $config, $repository);
+        $id = CardId::fromString('ABC-1');
+
+        $service->create($id, Lane::fromString('BACKLOG'), CardStatus::fromString(''), 'T');
+        self::assertNull($repository->archivedBy($id));
+        $result = $service->archive($id, disposition: ArchiveDisposition::DROPPED, archivedBy: '  Lars  ');
+
+        $archived = $this->readFile($root . '/todo/archive/ABC-1.md');
+        self::assertStringContainsString('- **Archived by:** Lars', $archived);
+        self::assertSame('Lars', $repository->archivedBy($id));
+        self::assertSame(ArchiveDisposition::DROPPED, $repository->archivedDisposition($id));
+        self::assertSame(['*', ArchiveDisposition::FIELD_LABEL, ArchiveDisposition::ARCHIVED_BY_LABEL], $result->changedFields);
+        self::assertSame(CardRevision::fromContent($archived)->toString(), $result->newRevision->toString());
+
+        $service->restore($id);
+
+        self::assertNull($repository->archivedBy($id));
+        self::assertStringNotContainsString('Archived by', $this->readFile($root . '/todo/cards/ABC-1.md'));
+    }
+
+    public function testARefusedRestoreKeepsTheArchiveFields(): void
+    {
+        $root = $this->tempBoard();
+        $config = new BoardConfig('ABC', archiveDirectory: 'todo/archive');
+        $repository = new MarkdownCardRepository($root, $config);
+        $service = new CardMutationService($root, $config, $repository);
+        $id = CardId::fromString('ABC-1');
+        $service->create($id, Lane::fromString('BACKLOG'), CardStatus::fromString(''), 'T');
+        $service->archive($id, disposition: ArchiveDisposition::COMPLETED, archivedBy: 'Lars');
+        $archived = $this->readFile($root . '/todo/archive/ABC-1.md');
+        // Someone recreates the active card while the archived one still exists.
+        file_put_contents($root . '/todo/cards/ABC-1.md', "# ABC-1: Recreated\n\n- **Lane:** BACKLOG\n- **Status:**\n");
+
+        try {
+            $service->restore($id);
+            self::fail('Expected ConflictException.');
+        } catch (ConflictException) {
+        }
+
+        self::assertSame($archived, $this->readFile($root . '/todo/archive/ABC-1.md'));
+        self::assertSame('Lars', $repository->archivedBy($id));
+        self::assertSame(ArchiveDisposition::COMPLETED, $repository->archivedDisposition($id));
+    }
+
+    public function testARefusedArchiveLeavesTheActiveCardUnchanged(): void
+    {
+        $root = $this->tempBoard();
+        $config = new BoardConfig('ABC', archiveDirectory: 'todo/archive');
+        $repository = new MarkdownCardRepository($root, $config);
+        $service = new CardMutationService($root, $config, $repository);
+        $id = CardId::fromString('ABC-1');
+        $service->create($id, Lane::fromString('BACKLOG'), CardStatus::fromString(''), 'T');
+        $active = $this->readFile($root . '/todo/cards/ABC-1.md');
+        mkdir($root . '/todo/archive', 0o775, true);
+        file_put_contents($root . '/todo/archive/ABC-1.md', "# ABC-1: Older archive\n\n- **Lane:** DONE\n- **Status:**\n");
+
+        try {
+            $service->archive($id, disposition: ArchiveDisposition::DROPPED, archivedBy: 'Lars');
+            self::fail('Expected ConflictException.');
+        } catch (ConflictException) {
+        }
+
+        self::assertSame($active, $this->readFile($root . '/todo/cards/ABC-1.md'));
+    }
+
+    public function testAnArchiveDropsArchiveFieldsAnEarlierArchiveLeftOnTheCard(): void
+    {
+        $root = $this->tempBoard();
+        $config = new BoardConfig('ABC', archiveDirectory: 'todo/archive');
+        $repository = new MarkdownCardRepository($root, $config);
+        $service = new CardMutationService($root, $config, $repository);
+        $id = CardId::fromString('ABC-1');
+        $service->create($id, Lane::fromString('BACKLOG'), CardStatus::fromString(''), 'T');
+        $path = $root . '/todo/cards/ABC-1.md';
+        file_put_contents($path, str_replace('- **Lane:**', "- **Archived by:** Someone else\n- **Archive disposition:** dropped\n- **Lane:**", $this->readFile($path)));
+        self::assertStringContainsString('Archived by', $this->readFile($path));
+
+        $service->archive($id, disposition: ArchiveDisposition::COMPLETED);
+
+        self::assertNull($repository->archivedBy($id), 'the archiver of an earlier archive is not carried over');
+        self::assertSame(ArchiveDisposition::COMPLETED, $repository->archivedDisposition($id));
+    }
+
+    public function testAnArchiveWithoutANameRecordsNoArchiver(): void
+    {
+        $root = $this->tempBoard();
+        $config = new BoardConfig('ABC', archiveDirectory: 'todo/archive');
+        $repository = new MarkdownCardRepository($root, $config);
+        $service = new CardMutationService($root, $config, $repository);
+        $id = CardId::fromString('ABC-1');
+
+        $service->create($id, Lane::fromString('BACKLOG'), CardStatus::fromString(''), 'T');
+        $service->archive($id, disposition: ArchiveDisposition::COMPLETED);
+
+        self::assertNull($repository->archivedBy($id));
+        self::assertStringNotContainsString('Archived by', $this->readFile($root . '/todo/archive/ABC-1.md'));
+    }
+
+    public function testAnEmptyOrMultiLineArchiverIsRefusedBeforeAnythingMoves(): void
+    {
+        $root = $this->tempBoard();
+        $config = new BoardConfig('ABC', archiveDirectory: 'todo/archive');
+        $repository = new MarkdownCardRepository($root, $config);
+        $service = new CardMutationService($root, $config, $repository);
+        $id = CardId::fromString('ABC-1');
+        $service->create($id, Lane::fromString('BACKLOG'), CardStatus::fromString(''), 'T');
+
+        foreach (['   ', "Lars\n- **Lane:** DONE"] as $name) {
+            try {
+                $service->archive($id, archivedBy: $name);
+                self::fail('An invalid archiver name must be refused.');
+            } catch (ValidationException) {
+            }
+            self::assertFileExists($root . '/todo/cards/ABC-1.md');
+            self::assertFileDoesNotExist($root . '/todo/archive/ABC-1.md');
+        }
+    }
+
     public function testArchiveWithoutDispositionLeavesItUnknown(): void
     {
         $root = $this->tempBoard();

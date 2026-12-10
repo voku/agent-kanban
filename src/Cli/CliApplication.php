@@ -82,7 +82,7 @@ final class CliApplication
         'move'    => ['to', 'actor', 'dry-run', 'expected-revision'],
         'claim'   => ['by', 'expires', 'move-to-doing', 'dry-run', 'expected-revision'],
         'release' => ['by', 'dry-run', 'expected-revision'],
-        'archive' => ['dry-run', 'expected-revision', 'disposition'],
+        'archive' => ['dry-run', 'expected-revision', 'disposition', 'by'],
         'restore' => ['dry-run', 'expected-revision'],
     ];
 
@@ -573,7 +573,7 @@ final class CliApplication
         $dispositionValue = ArgvParser::stringOption($parsed, 'disposition');
         $disposition = $dispositionValue === null ? null : ArchiveDisposition::fromString($dispositionValue);
         $service = $this->mutationService($context);
-        $result = $service->archive($id, $expectedRevision, $dryRun, $disposition);
+        $result = $service->archive($id, $expectedRevision, $dryRun, $disposition, ArgvParser::stringOption($parsed, 'by'));
 
         return $this->reportMutation($result, $output);
     }
@@ -894,7 +894,7 @@ final class CliApplication
               card move <ID> --to=<LANE> [--actor=]
               card claim <ID> --by=<actor> [--expires=<ISO8601>] [--move-to-doing]
               card release <ID> --by=<actor>
-              card archive <ID> [--disposition=completed|dropped]
+              card archive <ID> [--disposition=completed|dropped] [--by=<name>]
               card restore <ID>
               external-sync --provider-class=<FQCN> [--query=...]
 

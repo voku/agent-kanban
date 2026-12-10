@@ -18,6 +18,12 @@ enum ArchiveDisposition: string
     /** The card metadata label that stores the disposition in the archived file. */
     public const string FIELD_LABEL = 'Archive disposition';
 
+    /**
+     * The card metadata label that stores who archived the card, when the archive named someone. The board records
+     * the name it was given; whether that name stands for a human decision is the consuming workflow's judgement.
+     */
+    public const string ARCHIVED_BY_LABEL = 'Archived by';
+
     case COMPLETED = 'completed';
     case DROPPED = 'dropped';
 

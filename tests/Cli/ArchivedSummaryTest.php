@@ -72,6 +72,18 @@ final class ArchivedSummaryTest extends TestCase
         );
     }
 
+    public function testArchiveCliRecordsWhoArchived(): void
+    {
+        $root = $this->boardWithArchive();
+
+        $archive = $this->runCli(['card', 'archive', 'ABC-1', '--disposition=dropped', '--by', 'lars'], $root);
+
+        self::assertSame(0, $archive['exitCode'], $archive['stdout'] . $archive['stderr']);
+        $archived = (string) file_get_contents($root . '/todo/archive/ABC-1.md');
+        self::assertStringContainsString('- **Archive disposition:** dropped', $archived);
+        self::assertStringContainsString('- **Archived by:** lars', $archived);
+    }
+
     public function testSummaryCountsCaseDistinctDuplicateCardIdOnlyOnce(): void
     {
         $root = $this->boardWithArchive();
