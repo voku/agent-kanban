@@ -9,6 +9,7 @@ use PHPUnit\Framework\TestCase;
 use voku\AgentKanban\Config\BoardConfig;
 use voku\AgentKanban\Domain\ArchiveDisposition;
 use voku\AgentKanban\Domain\CardId;
+use voku\AgentKanban\Domain\CardMove;
 use voku\AgentKanban\Domain\CardRevision;
 use voku\AgentKanban\Domain\CardStatus;
 use voku\AgentKanban\Domain\Claim;
@@ -253,7 +254,50 @@ final class CardMutationServiceTest extends TestCase
         $result = $service->claim(CardId::fromString('ABC-1'), 'codex', moveToDoing: true);
 
         self::assertSame('DOING', $result->card->lane->toString());
-        self::assertSame(['claim', 'lane'], $result->changedFields);
+        self::assertSame(['claim', 'lane', CardMove::MOVED_BY_LABEL, CardMove::MOVED_FROM_LABEL], $result->changedFields);
+        self::assertSame('READY', CardMove::movedFrom($result->card)?->toString());
+        self::assertSame('codex', CardMove::movedBy($result->card), 'a claim that moves the card is a move by the claimant');
+    }
+
+    public function testAMoveRecordsItsActorAndAMoveWithoutOneRemovesIt(): void
+    {
+        $root = $this->tempBoard();
+        $service = $this->service($root);
+        $id = CardId::fromString('ABC-1');
+        $service->create($id, Lane::fromString('READY'), CardStatus::fromString(''), 'T', taskBrief: 'Brief');
+
+        $moved = $service->move($id, Lane::fromString('DOING'), actor: '  Lars  ');
+
+        self::assertSame('Lars', CardMove::movedBy($moved->card));
+        self::assertSame('READY', CardMove::movedFrom($moved->card)?->toString());
+        self::assertSame(['lane', CardMove::MOVED_BY_LABEL, CardMove::MOVED_FROM_LABEL], $moved->changedFields);
+        self::assertStringContainsString('- **Moved by:** Lars', $this->readFile($root . '/todo/cards/ABC-1.md'));
+        self::assertStringContainsString('- **Moved from:** READY', $this->readFile($root . '/todo/cards/ABC-1.md'));
+
+        $unnamed = $service->move($id, Lane::fromString('VERIFY'));
+
+        self::assertNull(CardMove::movedBy($unnamed->card), 'an unnamed move never keeps the mover of an earlier move');
+        self::assertNull(CardMove::movedFrom($unnamed->card));
+        self::assertStringNotContainsString('Moved', $this->readFile($root . '/todo/cards/ABC-1.md'));
+    }
+
+    public function testAMultiLineMoverIsRefusedBeforeTheCardChanges(): void
+    {
+        $root = $this->tempBoard();
+        $service = $this->service($root);
+        $id = CardId::fromString('ABC-1');
+        $service->create($id, Lane::fromString('READY'), CardStatus::fromString(''), 'T', taskBrief: 'Brief');
+        $before = $this->readFile($root . '/todo/cards/ABC-1.md');
+
+        foreach (['   ', "Lars\n- **Lane:** DONE"] as $actor) {
+            try {
+                $service->move($id, Lane::fromString('DOING'), actor: $actor);
+                self::fail('Expected ValidationException.');
+            } catch (ValidationException) {
+            }
+        }
+
+        self::assertSame($before, $this->readFile($root . '/todo/cards/ABC-1.md'));
     }
 
     public function testClaimWithoutMoveToDoingOnlyReportsClaimAsChanged(): void
