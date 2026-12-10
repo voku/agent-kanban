@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.5.4 - 2026-12-10
+
+### Fixed
+
+- `card archive` writes `Archive disposition` and `Archived by` into the live card before it moves the card into the archive, as its documentation already said. Before, the card moved first and the fields were written into the archive afterwards: a failed write there left an archived card without its disposition or archiver, and a retry could not find it. Now a failure leaves the card on the board, and a retry archives it with its fields. An archived card already at the destination refuses the archive before anything is written. agent-ui's named archive goes through this path (voku/agent-ui#258).
+
 ## 0.5.3 - 2026-12-10
 
 ### Added
