@@ -14,6 +14,7 @@ use voku\AgentKanban\Domain\CardRevision;
 use voku\AgentKanban\Domain\CardStatus;
 use voku\AgentKanban\Domain\Claim;
 use voku\AgentKanban\Domain\Lane;
+use voku\AgentKanban\Exception\AgentKanbanException;
 use voku\AgentKanban\Exception\ConfigurationException;
 use voku\AgentKanban\Exception\ConflictException;
 use voku\AgentKanban\Exception\ValidationException;
@@ -402,6 +403,82 @@ final class CardMutationServiceTest extends TestCase
 
         self::assertNull($repository->archivedBy($id));
         self::assertStringNotContainsString('Archived by', $this->readFile($root . '/todo/cards/ABC-1.md'));
+    }
+
+    /**
+     * The archive fields are written before the card moves. Before, the card moved first and the fields were written
+     * into the archive after it: a failed write there (here: the archive's lock path is taken) left an archived card
+     * without its disposition or archiver, which a retry could no longer find.
+     */
+    public function testTheArchiveFieldsAreWrittenBeforeTheCardMoves(): void
+    {
+        $root = $this->tempBoard();
+        $config = new BoardConfig('ABC', archiveDirectory: 'todo/archive');
+        $repository = new MarkdownCardRepository($root, $config);
+        $service = new CardMutationService($root, $config, $repository);
+        $id = CardId::fromString('ABC-1');
+        $service->create($id, Lane::fromString('BACKLOG'), CardStatus::fromString(''), 'T');
+        mkdir($root . '/todo/archive/.ABC-1.md.lock', 0o775, true);
+
+        $service->archive($id, disposition: ArchiveDisposition::COMPLETED, archivedBy: 'Lars');
+
+        self::assertFileDoesNotExist($root . '/todo/cards/ABC-1.md');
+        self::assertSame('Lars', $repository->archivedBy($id));
+        self::assertSame(ArchiveDisposition::COMPLETED, $repository->archivedDisposition($id));
+    }
+
+    /** A move that fails after the fields were written leaves a live card; the retry archives it with its fields. */
+    public function testAFailedArchiveLeavesALiveCardThatARetryArchives(): void
+    {
+        $root = $this->tempBoard();
+        $config = new BoardConfig('ABC', archiveDirectory: 'todo/archive');
+        $repository = new MarkdownCardRepository($root, $config);
+        $service = new CardMutationService($root, $config, $repository);
+        $id = CardId::fromString('ABC-1');
+        $service->create($id, Lane::fromString('BACKLOG'), CardStatus::fromString(''), 'T');
+        // The archive directory cannot be used: a file stands in its place.
+        if (is_dir($root . '/todo/archive')) {
+            rmdir($root . '/todo/archive');
+        }
+        file_put_contents($root . '/todo/archive', '');
+
+        try {
+            $service->archive($id, disposition: ArchiveDisposition::DROPPED, archivedBy: 'Lars');
+            self::fail('The archive must fail while its directory is unusable.');
+        } catch (AgentKanbanException) {
+        }
+        self::assertFileExists($root . '/todo/cards/ABC-1.md', 'the card stays on the board');
+
+        unlink($root . '/todo/archive');
+        mkdir($root . '/todo/archive', 0o775, true);
+        $service->archive($id, disposition: ArchiveDisposition::DROPPED, archivedBy: 'Lars');
+
+        self::assertFileDoesNotExist($root . '/todo/cards/ABC-1.md');
+        self::assertSame('Lars', $repository->archivedBy($id));
+        self::assertSame(ArchiveDisposition::DROPPED, $repository->archivedDisposition($id));
+    }
+
+    public function testAnExistingArchivedCardRefusesTheArchiveBeforeAnyWrite(): void
+    {
+        $root = $this->tempBoard();
+        $config = new BoardConfig('ABC', archiveDirectory: 'todo/archive');
+        $repository = new MarkdownCardRepository($root, $config);
+        $service = new CardMutationService($root, $config, $repository);
+        $id = CardId::fromString('ABC-1');
+        $service->create($id, Lane::fromString('BACKLOG'), CardStatus::fromString(''), 'T');
+        $live = $this->readFile($root . '/todo/cards/ABC-1.md');
+        if (!is_dir($root . '/todo/archive')) {
+            mkdir($root . '/todo/archive', 0o775, true);
+        }
+        file_put_contents($root . '/todo/archive/ABC-1.md', "# ABC-1: Older\n\n- **Lane:** BACKLOG\n- **Status:**\n");
+
+        try {
+            $service->archive($id, disposition: ArchiveDisposition::COMPLETED, archivedBy: 'Lars');
+            self::fail('An archived card already there must refuse the archive.');
+        } catch (ConflictException) {
+        }
+
+        self::assertSame($live, $this->readFile($root . '/todo/cards/ABC-1.md'), 'the live card is untouched');
     }
 
     public function testARefusedRestoreKeepsTheArchiveFields(): void

@@ -336,11 +336,19 @@ final class CardMutationService
         }
 
         if (!$dryRun) {
-            // Move first: a refused move leaves the active card exactly as it was.
-            $this->repository->moveFile($source, $destination, $currentRevision);
-            if ($serialized !== null) {
-                $this->repository->atomicWrite($destination, $serialized, $currentRevision);
+            // An archived card already there refuses the archive before anything is written: the live card stays as it was.
+            if (file_exists($destination)) {
+                throw new ConflictException(
+                    sprintf('Destination already exists: %s/%s.md', $this->config->archiveDirectory, $id->toString()),
+                    cardId: $id->toString(),
+                );
             }
+            // The archive fields go into the live card first, then the card moves: a failure leaves a live card that
+            // a retry archives, never an archived card without its disposition or archiver.
+            if ($serialized !== null) {
+                $this->repository->atomicWrite($source, $serialized, $currentRevision);
+            }
+            $this->repository->moveFile($source, $destination, $archivedRevision);
         }
 
         $now = new DateTimeImmutable();
