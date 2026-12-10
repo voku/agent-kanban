@@ -83,7 +83,7 @@ final class CliApplication
         'claim'   => ['by', 'expires', 'move-to-doing', 'dry-run', 'expected-revision'],
         'release' => ['by', 'dry-run', 'expected-revision'],
         'archive' => ['dry-run', 'expected-revision', 'disposition', 'by'],
-        'restore' => ['dry-run', 'expected-revision'],
+        'restore' => ['dry-run', 'expected-revision', 'by'],
     ];
 
     public function __construct(
@@ -430,7 +430,7 @@ final class CliApplication
             'claim'   => $this->cardClaim($context, $id, $parsed, $expectedRevision, $dryRun, $output),
             'release' => $this->cardRelease($context, $id, $parsed, $expectedRevision, $dryRun, $output),
             'archive' => $this->cardArchive($context, $id, $parsed, $expectedRevision, $dryRun, $output),
-            'restore' => $this->cardRestore($context, $id, $expectedRevision, $dryRun, $output),
+            'restore' => $this->cardRestore($context, $id, $parsed, $expectedRevision, $dryRun, $output),
             default   => $this->cmdUnknown('card ' . $subcommand),
         };
     }
@@ -578,10 +578,13 @@ final class CliApplication
         return $this->reportMutation($result, $output);
     }
 
-    private function cardRestore(BoardContext $context, CardId $id, ?CardRevision $expectedRevision, bool $dryRun, OutputOptions $output): int
+    /**
+     * @param ParsedArgs $parsed
+     */
+    private function cardRestore(BoardContext $context, CardId $id, array $parsed, ?CardRevision $expectedRevision, bool $dryRun, OutputOptions $output): int
     {
         $service = $this->mutationService($context);
-        $result = $service->restore($id, $expectedRevision, $dryRun);
+        $result = $service->restore($id, $expectedRevision, $dryRun, ArgvParser::stringOption($parsed, 'by'));
 
         return $this->reportMutation($result, $output);
     }
@@ -895,7 +898,7 @@ final class CliApplication
               card claim <ID> --by=<actor> [--expires=<ISO8601>] [--move-to-doing]
               card release <ID> --by=<actor>
               card archive <ID> [--disposition=completed|dropped] [--by=<name>]
-              card restore <ID>
+              card restore <ID> [--by=<name>]
               external-sync --provider-class=<FQCN> [--query=...]
 
             Render filters:

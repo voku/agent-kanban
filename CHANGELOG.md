@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.5.5 - 2026-12-10
+
+### Added
+
+- `card restore <ID> --by=<name>` records who brought the card back out of the archive as `- **Restored by:** <name>` on the live card; `CardMutationService::restore(..., restoredBy:)` does the same, and `CardRestore::restoredBy(Card): ?string` reads it. A restore without a name removes any earlier `Restored by`, so it never describes an earlier restore. A lane move keeps it, because the card is still the one that was brought back, and a new archive removes it. An empty, multi-line or longer than 200 characters name is refused before anything moves. The board stores the name and judges nothing. agent-loop can then tell a card a human restored after its Run closed from one a failed archive left behind, and leave it on the board instead of archiving it again (voku/agent-loop#1406, maintainer decision A).
+
 ## 0.5.4 - 2026-12-10
 
 ### Fixed

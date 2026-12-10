@@ -12,6 +12,7 @@ use voku\AgentKanban\Domain\Card;
 use voku\AgentKanban\Domain\CardCollection;
 use voku\AgentKanban\Domain\CardId;
 use voku\AgentKanban\Domain\CardMove;
+use voku\AgentKanban\Domain\CardRestore;
 use voku\AgentKanban\Domain\CardRevision;
 use voku\AgentKanban\Domain\CardStatus;
 use voku\AgentKanban\Domain\Claim;
@@ -325,9 +326,10 @@ final class CardMutationService
             ...($disposition === null ? [] : [ArchiveDisposition::FIELD_LABEL => $disposition->value]),
             ...($archivedBy === null ? [] : [ArchiveDisposition::ARCHIVED_BY_LABEL => $archivedBy]),
         ];
-        // The archive fields describe this archive only: a value left on the card by an earlier one is dropped.
+        // The archive fields describe this archive only: a value left on the card by an earlier one is dropped, and so
+        // is the name of an earlier restore, which no longer describes an archived card.
         $fields = $current->extensionFields;
-        unset($fields[ArchiveDisposition::FIELD_LABEL], $fields[ArchiveDisposition::ARCHIVED_BY_LABEL]);
+        unset($fields[ArchiveDisposition::FIELD_LABEL], $fields[ArchiveDisposition::ARCHIVED_BY_LABEL], $fields[CardRestore::RESTORED_BY_LABEL]);
         $fields = [...$fields, ...$recorded];
         if ($fields !== $current->extensionFields) {
             $archived = $current->with(extensionFields: $fields);
@@ -366,11 +368,17 @@ final class CardMutationService
         );
     }
 
+    /**
+     * Move a card back out of the archive. The archive fields are removed. With a name, the live card records who
+     * restored it (`- **Restored by:** <name>`, see {@see CardRestore}); without one, no restore name stays on it.
+     */
     public function restore(
         CardId $id,
         ?CardRevision $expectedRevision = null,
         bool $dryRun = false,
+        ?string $restoredBy = null,
     ): MutationResult {
+        $restoredBy = $this->attributionName($restoredBy, 'restored by');
         if ($this->config->archiveDirectory === null) {
             throw new ConfigurationException('No archiveDirectory is configured for this board.');
         }
@@ -385,14 +393,16 @@ final class CardMutationService
         $this->assertRevision($id, $currentRevision, $expectedRevision);
         $newPath = $this->repository->pathForNewCard($id);
 
-        // A restored card is live again: the reason it was archived no longer applies.
+        // A restored card is live again: the reason it was archived no longer applies. A named restore records who
+        // brought it back; an unnamed one leaves no name, not even an earlier restore's.
         $restored = $current;
         $restoredRevision = $currentRevision;
         $serialized = null;
-        if (array_key_exists(ArchiveDisposition::FIELD_LABEL, $current->extensionFields)
-            || array_key_exists(ArchiveDisposition::ARCHIVED_BY_LABEL, $current->extensionFields)) {
-            $fields = $current->extensionFields;
-            unset($fields[ArchiveDisposition::FIELD_LABEL], $fields[ArchiveDisposition::ARCHIVED_BY_LABEL]);
+        $recorded = $restoredBy === null ? [] : [CardRestore::RESTORED_BY_LABEL => $restoredBy];
+        $fields = $current->extensionFields;
+        unset($fields[ArchiveDisposition::FIELD_LABEL], $fields[ArchiveDisposition::ARCHIVED_BY_LABEL], $fields[CardRestore::RESTORED_BY_LABEL]);
+        $fields = [...$fields, ...$recorded];
+        if ($fields !== $current->extensionFields) {
             $restored = $current->with(extensionFields: $fields);
             $serialized = $this->repository->serialize($restored);
             $restoredRevision = CardRevision::fromContent($serialized);
@@ -410,7 +420,7 @@ final class CardMutationService
 
         $now = new DateTimeImmutable();
 
-        return new MutationResult('restore', $card, $currentRevision, $restoredRevision, $dryRun, [], ['*'], $now);
+        return new MutationResult('restore', $card, $currentRevision, $restoredRevision, $dryRun, [], ['*', ...array_keys($recorded)], $now);
     }
 
     /** @return array{0: Card, 1: CardRevision} */
