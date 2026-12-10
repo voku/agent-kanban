@@ -117,7 +117,7 @@ $mutation->move(CardId::fromString('ITPNG-200'), Lane::fromString('READY'), acto
 $mutation->claim(CardId::fromString('ITPNG-200'), actor: 'codex', moveToDoing: true);
 $mutation->release(CardId::fromString('ITPNG-200'), actor: 'codex');
 $mutation->archive(CardId::fromString('ITPNG-200'));   // requires archiveDirectory
-$mutation->restore(CardId::fromString('ITPNG-200'), restoredBy: 'Lars');   // CardRestore::restoredBy() reads it
+$mutation->restore(CardId::fromString('ITPNG-200'), restoredBy: 'Lars');   // CardRestore::restoredBy() / restoredAt() read it
 ```
 
 Every method accepts `dryRun: true` and an optional `expectedRevision:

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentKanban\Mutation;
 
 use DateTimeImmutable;
+use DateTimeZone;
 use voku\AgentKanban\Board;
 use voku\AgentKanban\Config\BoardConfig;
 use voku\AgentKanban\Domain\ArchiveDisposition;
@@ -329,7 +330,12 @@ final class CardMutationService
         // The archive fields describe this archive only: a value left on the card by an earlier one is dropped, and so
         // is the name of an earlier restore, which no longer describes an archived card.
         $fields = $current->extensionFields;
-        unset($fields[ArchiveDisposition::FIELD_LABEL], $fields[ArchiveDisposition::ARCHIVED_BY_LABEL], $fields[CardRestore::RESTORED_BY_LABEL]);
+        unset(
+            $fields[ArchiveDisposition::FIELD_LABEL],
+            $fields[ArchiveDisposition::ARCHIVED_BY_LABEL],
+            $fields[CardRestore::RESTORED_BY_LABEL],
+            $fields[CardRestore::RESTORED_AT_LABEL],
+        );
         $fields = [...$fields, ...$recorded];
         if ($fields !== $current->extensionFields) {
             $archived = $current->with(extensionFields: $fields);
@@ -370,7 +376,8 @@ final class CardMutationService
 
     /**
      * Move a card back out of the archive. The archive fields are removed. With a name, the live card records who
-     * restored it (`- **Restored by:** <name>`, see {@see CardRestore}); without one, no restore name stays on it.
+     * restored it and when (`- **Restored by:** <name>`, `- **Restored at:** <UTC time>`, see {@see CardRestore});
+     * without one, neither stays on it.
      */
     public function restore(
         CardId $id,
@@ -395,9 +402,13 @@ final class CardMutationService
 
         // A restored card is live again: the reason it was archived no longer applies. A named restore records who
         // brought it back; an unnamed one leaves no name, not even an earlier restore's.
-        $recorded = $restoredBy === null ? [] : [CardRestore::RESTORED_BY_LABEL => $restoredBy];
+        $now = new DateTimeImmutable('now', new DateTimeZone('UTC'));
+        $recorded = $restoredBy === null ? [] : [
+            CardRestore::RESTORED_BY_LABEL => $restoredBy,
+            CardRestore::RESTORED_AT_LABEL => $now->format(DATE_ATOM),
+        ];
         $withoutRestorer = $current->extensionFields;
-        unset($withoutRestorer[CardRestore::RESTORED_BY_LABEL]);
+        unset($withoutRestorer[CardRestore::RESTORED_BY_LABEL], $withoutRestorer[CardRestore::RESTORED_AT_LABEL]);
         // Staged in the archive first: the restore name, with the archive fields still in place.
         $stagedFields = [...$withoutRestorer, ...$recorded];
         $staged = null;
@@ -428,9 +439,10 @@ final class CardMutationService
                     cardId: $id->toString(),
                 );
             }
-            // The restore name goes into the archived card first, then the card moves, then the archive fields are
-            // removed. A failed move leaves the archived card with its archive fields, which a retry restores; a
-            // failure after the move leaves a live card that already names who restored it.
+            // The restore name and time go into the archived card first, then the card moves, then the archive
+            // fields are removed. A failed move leaves the archived card with its archive fields, which a retry
+            // restores (the staged restore fields stay on it until then; the retry replaces or removes them); a
+            // failure after the move leaves a live card that already names who restored it and when.
             if ($staged !== null) {
                 $this->repository->atomicWrite($archivedPath, $staged, $currentRevision);
             }
@@ -439,8 +451,6 @@ final class CardMutationService
                 $this->repository->atomicWrite($newPath, $serialized, $stagedRevision);
             }
         }
-
-        $now = new DateTimeImmutable();
 
         return new MutationResult('restore', $card, $currentRevision, $restoredRevision, $dryRun, [], ['*', ...array_keys($recorded)], $now);
     }
