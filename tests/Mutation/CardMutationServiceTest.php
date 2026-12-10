@@ -569,6 +569,66 @@ final class CardMutationServiceTest extends TestCase
         self::assertFileDoesNotExist($root . '/todo/cards/ABC-1.md');
     }
 
+    /** A failure after the card moved leaves a live card that already names who restored it. */
+    public function testARestoreThatFailsAfterTheMoveLeavesALiveCardNamingTheRestorer(): void
+    {
+        $root = $this->tempBoard();
+        $config = new BoardConfig('ABC', archiveDirectory: 'todo/archive');
+        $repository = new MarkdownCardRepository($root, $config);
+        $service = new CardMutationService($root, $config, $repository);
+        $id = CardId::fromString('ABC-1');
+        $service->create($id, Lane::fromString('BACKLOG'), CardStatus::fromString(''), 'T');
+        $service->archive($id, disposition: ArchiveDisposition::COMPLETED, archivedBy: 'Lars');
+        // The live card cannot be rewritten once it has moved: its lock path is taken.
+        mkdir($root . '/todo/cards/.ABC-1.md.lock', 0o775, true);
+
+        // The failed fopen() of the lock path warns before the repository throws; the warning is the expected failure.
+        set_error_handler(static fn (): bool => true, E_WARNING);
+        try {
+            $service->restore($id, restoredBy: 'Ada');
+            self::fail('Expected the rewrite of the live card to fail.');
+        } catch (AgentKanbanException) {
+        } finally {
+            restore_error_handler();
+        }
+
+        self::assertFileDoesNotExist($root . '/todo/archive/ABC-1.md');
+        self::assertSame('Ada', CardRestore::restoredBy($repository->load($id)));
+    }
+
+    /** A move that fails leaves the archived card with its archive fields; a retry restores it. */
+    public function testARestoreWhoseMoveFailsKeepsTheArchivedCardAndARetryRestoresIt(): void
+    {
+        $root = $this->tempBoard();
+        $config = new BoardConfig('ABC', archiveDirectory: 'todo/archive');
+        $repository = new MarkdownCardRepository($root, $config);
+        $service = new CardMutationService($root, $config, $repository);
+        $id = CardId::fromString('ABC-1');
+        $service->create($id, Lane::fromString('BACKLOG'), CardStatus::fromString(''), 'T');
+        $service->archive($id, disposition: ArchiveDisposition::COMPLETED, archivedBy: 'Lars');
+        // The card directory cannot be used: a file stands in its place.
+        rmdir($root . '/todo/cards');
+        file_put_contents($root . '/todo/cards', '');
+
+        try {
+            $service->restore($id, restoredBy: 'Ada');
+            self::fail('Expected the move to fail.');
+        } catch (AgentKanbanException) {
+        }
+
+        self::assertSame(ArchiveDisposition::COMPLETED, $repository->archivedDisposition($id));
+        self::assertSame('Lars', $repository->archivedBy($id));
+
+        unlink($root . '/todo/cards');
+        mkdir($root . '/todo/cards', 0o775);
+        $service->restore($id, restoredBy: 'Ada');
+
+        $live = $this->readFile($root . '/todo/cards/ABC-1.md');
+        self::assertSame('Ada', CardRestore::restoredBy($repository->load($id)));
+        self::assertStringNotContainsString('Archive disposition', $live);
+        self::assertStringNotContainsString('Archived by', $live);
+    }
+
     public function testARefusedRestoreKeepsTheArchiveFields(): void
     {
         $root = $this->tempBoard();
@@ -583,7 +643,7 @@ final class CardMutationServiceTest extends TestCase
         file_put_contents($root . '/todo/cards/ABC-1.md', "# ABC-1: Recreated\n\n- **Lane:** BACKLOG\n- **Status:**\n");
 
         try {
-            $service->restore($id);
+            $service->restore($id, restoredBy: 'Ada');
             self::fail('Expected ConflictException.');
         } catch (ConflictException) {
         }

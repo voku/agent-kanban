@@ -395,13 +395,22 @@ final class CardMutationService
 
         // A restored card is live again: the reason it was archived no longer applies. A named restore records who
         // brought it back; an unnamed one leaves no name, not even an earlier restore's.
+        $recorded = $restoredBy === null ? [] : [CardRestore::RESTORED_BY_LABEL => $restoredBy];
+        $withoutRestorer = $current->extensionFields;
+        unset($withoutRestorer[CardRestore::RESTORED_BY_LABEL]);
+        // Staged in the archive first: the restore name, with the archive fields still in place.
+        $stagedFields = [...$withoutRestorer, ...$recorded];
+        $staged = null;
+        $stagedRevision = $currentRevision;
+        if ($stagedFields !== $current->extensionFields) {
+            $staged = $this->repository->serialize($current->with(extensionFields: $stagedFields));
+            $stagedRevision = CardRevision::fromContent($staged);
+        }
+        $fields = $stagedFields;
+        unset($fields[ArchiveDisposition::FIELD_LABEL], $fields[ArchiveDisposition::ARCHIVED_BY_LABEL]);
         $restored = $current;
         $restoredRevision = $currentRevision;
         $serialized = null;
-        $recorded = $restoredBy === null ? [] : [CardRestore::RESTORED_BY_LABEL => $restoredBy];
-        $fields = $current->extensionFields;
-        unset($fields[ArchiveDisposition::FIELD_LABEL], $fields[ArchiveDisposition::ARCHIVED_BY_LABEL], $fields[CardRestore::RESTORED_BY_LABEL]);
-        $fields = [...$fields, ...$recorded];
         if ($fields !== $current->extensionFields) {
             $restored = $current->with(extensionFields: $fields);
             $serialized = $this->repository->serialize($restored);
@@ -411,10 +420,23 @@ final class CardMutationService
         $this->assertCardCanBePersisted($card);
 
         if (!$dryRun) {
-            // Move first: a refused move (the active card exists) leaves the archived card and its fields intact.
-            $this->repository->moveFile($archivedPath, $newPath, $currentRevision);
-            if ($serialized !== null) {
-                $this->repository->atomicWrite($newPath, $serialized, $currentRevision);
+            // An active card already there refuses the restore before anything is written: the archived card stays as
+            // it was.
+            if (file_exists($newPath)) {
+                throw new ConflictException(
+                    sprintf('Destination already exists: %s/%s.md', $this->config->cardDirectory, $id->toString()),
+                    cardId: $id->toString(),
+                );
+            }
+            // The restore name goes into the archived card first, then the card moves, then the archive fields are
+            // removed. A failed move leaves the archived card with its archive fields, which a retry restores; a
+            // failure after the move leaves a live card that already names who restored it.
+            if ($staged !== null) {
+                $this->repository->atomicWrite($archivedPath, $staged, $currentRevision);
+            }
+            $this->repository->moveFile($archivedPath, $newPath, $stagedRevision);
+            if ($serialized !== null && $serialized !== $staged) {
+                $this->repository->atomicWrite($newPath, $serialized, $stagedRevision);
             }
         }
 
