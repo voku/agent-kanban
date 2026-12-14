@@ -163,7 +163,9 @@ final class MarkdownCardRepository
                 $failures[] = new CardLoadFailure(
                     $this->relativePath($file),
                     $exception->getMessage(),
-                    $exception->cardId,
+                    // The parser does not know which card a malformed file was meant to be. Its name does,
+                    // when it is a valid card id (ABC-007.md is not); any other *.md in the directory names no card.
+                    $exception->cardId ?? CardId::tryFromString($this->fallbackIdFromFilename($file) ?? '')?->toString(),
                     $exception->field,
                 );
 

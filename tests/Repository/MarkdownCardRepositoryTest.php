@@ -79,6 +79,29 @@ final class MarkdownCardRepositoryTest extends TestCase
         self::assertSame('todo/cards/ABC-2.md', $result->failures[0]->file);
     }
 
+    public function testLoadAllLenientNamesTheCardOfAFileThatFailsToParseByItsFileName(): void
+    {
+        $root = $this->makeTempBoard();
+        mkdir($root . '/todo/cards', 0o777, true);
+        file_put_contents($root . '/todo/cards/ABC-2.md', "# ABC-2: Broken\n\n- **Ticket:** ABC-2\n- **Lane:** not-a-lane\n");
+        file_put_contents($root . '/todo/cards/abc-3.md', "# ABC-3: Broken\n\n- **Ticket:** ABC-3\n- **Lane:** not-a-lane\n");
+        file_put_contents($root . '/todo/cards/ABC-007.md', "# ABC-007: Broken\n\n- **Ticket:** ABC-007\n- **Lane:** not-a-lane\n");
+        file_put_contents($root . '/todo/cards/README.md', "Notes about this board, not a card.\n");
+
+        $result = (new MarkdownCardRepository($root, BoardConfig::default('ABC')))->loadAllLenient();
+
+        $cardIds = [];
+        foreach ($result->failures as $failure) {
+            $cardIds[$failure->file] = $failure->cardId;
+        }
+        self::assertSame([
+            'todo/cards/ABC-007.md' => null,
+            'todo/cards/ABC-2.md' => 'ABC-2',
+            'todo/cards/README.md' => null,
+            'todo/cards/abc-3.md' => 'ABC-3',
+        ], $cardIds);
+    }
+
     public function testLoadAllStrictThrowsOnFirstMalformedCard(): void
     {
         $root = $this->makeTempBoard();
