@@ -31,6 +31,11 @@ the board, not just the first:
 $result = $repository->loadAllLenient(); // CardLoadResult { cards, failures }
 ```
 
+Each `CardLoadFailure` names its `file`, the `message` and, when known, the
+`field` and the `cardId`. For a file that does not parse, `cardId` is the id
+its file name has (`ABC-12.md` gives `ABC-12`); a file whose name is not a card
+file name, such as `README.md`, has none.
+
 ## Querying
 
 ```php

@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.5.6 - 2026-12-14
+
+### Fixed
+
+- `MarkdownCardRepository::loadAllLenient()` names the card of a file that fails to parse: `CardLoadFailure::cardId` is the id the file name has (`ABC-12.md` gives `ABC-12`, reported upper-case as for a card). Before, it was `null` for every parse failure, so a consumer that lists tasks by card id had to read the id out of the path itself, as agent-loop's `workflow status --all` did. A file in the card directory whose name is not a card file name, such as `README.md`, still has no `cardId`. The `verify` violation for such a file carries the same id (voku/agent-loop#1689).
+
 ## 0.5.5 - 2026-12-10
 
 ### Added
