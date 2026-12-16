@@ -21,7 +21,7 @@ final class ExternalIssueContextRenderer
     public function renderText(ExternalIssueContext $context, bool $full = false): string
     {
         $lines = [
-            sprintf('%s:%s: %s', $context->system, $context->key, $this->singleLine($context->title)),
+            $this->singleLine(sprintf('%s:%s: %s', $context->system, $context->key, $context->title)),
             'url:       ' . $this->singleLine($context->url),
             'status:    ' . $this->singleLine($context->status),
             'author:    ' . $this->singleLine($context->author ?? '-'),

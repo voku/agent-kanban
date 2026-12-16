@@ -509,6 +509,8 @@ final class CliApplication
             $attachment = $issue->attachment($attachmentId)
                 ?? throw new NotFoundException(sprintf('Issue %s has no attachment "%s".', $issue->key, $attachmentId), cardId: $id->toString());
             $file = $this->callProvider($system, static fn () => ExternalIssueAttachmentFile::fetch($provider, $issue->key, $attachment));
+            // The tracker took its time; a directory replaced meanwhile must not redirect the file.
+            $this->assertOutsideBoard($context, $outputPath);
             $file->writeTo($outputPath);
             if ($output->isJson()) {
                 echo $this->contextEnvelope('external-issue-attachment', [
@@ -550,6 +552,11 @@ final class CliApplication
     /** @param array<string, mixed> $data */
     private function contextEnvelope(string $type, array $data, OutputOptions $output): string
     {
+        // JSON cannot carry the malformed UTF-8 a provider may hand over.
+        array_walk_recursive($data, static function (mixed &$value): void {
+            $value = is_string($value) ? mb_scrub($value, 'UTF-8') : $value;
+        });
+
         return (new JsonBoardRenderer())->encode([
             'schemaVersion' => JsonBoardRenderer::SCHEMA_VERSION,
             'type'          => $type,

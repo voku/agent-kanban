@@ -43,7 +43,7 @@ final class ContextIssueProvider implements ExternalIssueContextProvider
             retrievedAt: new DateTimeImmutable('2026-12-16T12:00:00+00:00'),
             comments: [
                 new ExternalIssueComment('11', 'first', $created, $created, 'See screenshot', 'https://tracker.example/c/11'),
-                new ExternalIssueComment('12', null, $created, $edited, str_repeat('detail ', 50) . 'END-OF-COMMENT', 'https://tracker.example/c/12'),
+                new ExternalIssueComment('12', null, $created, $edited, "broken \xFF byte " . str_repeat('detail ', 50) . 'END-OF-COMMENT', 'https://tracker.example/c/12'),
             ],
             attachments: [
                 new ExternalIssueAttachment('shot', 'shot.png', 'https://tracker.example/f/shot', 'comment:11', true, 'image/png'),
