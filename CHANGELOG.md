@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+### Added
+
+- `ExternalIssuePersistencePolicy`, an optional host decision whether tracker content may be written into files. `CliApplication` accepts it as `persistencePolicy:` and asks it before `card context --attachment --output` writes a file (with the resolved path, before the fetch and again before the write) and before `external-update` copies issue text into a card (`--refresh-briefs`, `--import-missing`) or into `--details-dir`. A refusal names the host's reason and writes nothing; the lane and status update is not held back. Without a policy nothing changes (#89).
+
+### Fixed
+
+- `docs/external-issues.md` no longer claims that voku/agent-loop registers a provider for `agent-loop board`; it does not yet.
+
 ## 0.5.7 - 2026-12-16
 
 ### Added

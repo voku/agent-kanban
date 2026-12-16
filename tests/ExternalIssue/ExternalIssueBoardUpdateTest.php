@@ -24,6 +24,7 @@ use voku\AgentKanban\ExternalIssue\ExternalIssueUpdateEntry;
 use voku\AgentKanban\ExternalIssue\ExternalIssueUpdateOptions;
 use voku\AgentKanban\Mutation\CardMutationService;
 use voku\AgentKanban\Repository\MarkdownCardRepository;
+use voku\AgentKanban\Tests\Support\RecordingPersistencePolicy;
 
 final class ExternalIssueBoardUpdateTest extends TestCase
 {
@@ -279,6 +280,36 @@ final class ExternalIssueBoardUpdateTest extends TestCase
         self::assertSame([], glob($this->root . '/details/*'));
     }
 
+    public function testTheHostPolicyRefusesTrackedCopiesBeforeTheIssueIsReadWhileTheLaneStillFollows(): void
+    {
+        $this->card('ABC-1', 'BACKLOG', 'Backlog');
+        $before = $this->load('ABC-1')->taskBrief;
+        $policy = new RecordingPersistencePolicy(trackedRefusal: 'demo:ABC is not a tracked source');
+        $issues = [$this->issue('ABC-1', 'Planned'), $this->issue('ABC-2', 'Backlog')];
+
+        $entries = $this->update($issues, new ExternalIssueUpdateOptions(apply: true, importMissing: true, refreshBriefs: true), $this->details(null), $policy);
+
+        // The unreadable issue proves no tracker call was made: a read would have been refused with HTTP 403 instead.
+        self::assertSame(['refused ABC-1 taskBrief', 'applied ABC-1 status Planned', 'applied ABC-1 lane READY', 'refused ABC-2 card Summary of ABC-2'], $entries);
+        self::assertSame(['tracked demo:ABC-1', 'tracked demo:ABC-2'], $policy->asked);
+        self::assertSame($before, $this->load('ABC-1')->taskBrief);
+        self::assertFileDoesNotExist($this->root . '/todo/cards/ABC-2.md');
+        self::assertSame([], glob($this->root . '/details/*'));
+    }
+
+    public function testTheHostPolicyRefusesTheDetailsDirectoryAndNamesItsReason(): void
+    {
+        $this->card('ABC-1', 'BACKLOG', 'Backlog');
+        $policy = new RecordingPersistencePolicy(localRefusal: 'the details directory is not ignored by Git');
+
+        $update = new ExternalIssueBoardUpdate($this->config, $this->service(), persistence: $policy);
+        $entries = $update->run($this->repository->loadAll(), [$this->issue('ABC-1', 'Backlog')], 'demo', new ExternalIssueUpdateOptions(apply: true, refreshBriefs: true), $this->details());
+
+        self::assertSame('the details directory is not ignored by Git', $entries[0]->reason);
+        self::assertSame(['tracked demo:ABC-1', 'local demo:ABC-1 ' . realpath($this->root . '/details')], $policy->asked);
+        self::assertSame([], glob($this->root . '/details/*'));
+    }
+
     public function testADescriptionThatWasExtendedIsShownAgain(): void
     {
         $old = str_repeat('The template text of every issue. ', 10);
@@ -334,11 +365,11 @@ final class ExternalIssueBoardUpdateTest extends TestCase
      *
      * @return list<string>
      */
-    private function update(array $issues, ExternalIssueUpdateOptions $options, ?ExternalIssueDetails $details = null): array
+    private function update(array $issues, ExternalIssueUpdateOptions $options, ?ExternalIssueDetails $details = null, ?RecordingPersistencePolicy $policy = null): array
     {
         return array_map(
             static fn (ExternalIssueUpdateEntry $entry): string => trim(sprintf('%s %s %s %s', $entry->state->value, $entry->cardId ?? $entry->externalKey, $entry->field, $entry->to ?? '')),
-            (new ExternalIssueBoardUpdate($this->config, $this->service()))->run($this->repository->loadAll(), $issues, 'demo', $options, $details),
+            (new ExternalIssueBoardUpdate($this->config, $this->service(), persistence: $policy))->run($this->repository->loadAll(), $issues, 'demo', $options, $details),
         );
     }
 

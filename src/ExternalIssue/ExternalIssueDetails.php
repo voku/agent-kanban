@@ -20,6 +20,12 @@ final class ExternalIssueDetails
     ) {
     }
 
+    /** The directory private copies are kept in, or null when none are kept. */
+    public function directory(): ?string
+    {
+        return $this->directory;
+    }
+
     public function read(string $key): ExternalIssueContext
     {
         return $this->provider->issueContext($key);
