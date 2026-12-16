@@ -13,14 +13,19 @@ namespace voku\AgentKanban\ExternalIssue;
 interface ExternalIssuePersistencePolicy
 {
     /**
-     * May a file from the tracker (an attachment, or the private copy kept with `--details-dir`) be written at
-     * `$path`? `$path` is absolute, with its directory resolved. Return null to allow, or the reason shown when not.
+     * May a file from the tracker be written at `$path`? Asked for an attachment from `card context --output`, with
+     * the file's path, and for the private copies of `external-update --details-dir`, with the directory this card's
+     * copies go into. `$path` is absolute, with existing directories resolved. A details copy is asked only after
+     * {@see trackedCopyRefusal()} allowed the card text, because the card names its copies. Return null to allow, or
+     * the reason shown when not.
      */
     public function localCopyRefusal(string $system, string $key, string $path): ?string;
 
     /**
-     * May the issue's text be written into the board's own card files, by `external-update --refresh-briefs`,
-     * `--import-missing` or `--refresh-summaries`? Card files are usually committed. Return null to allow, or the reason shown when not.
+     * May the issue's text be written into the card files of the board at `$boardRoot`, by `external-update
+     * --refresh-briefs`, `--import-missing` or `--refresh-summaries`? Card files are usually committed. `$boardRoot`
+     * is the resolved board root the command works on, which `--root` may have moved. Return null to allow, or the
+     * reason shown when not.
      */
-    public function trackedCopyRefusal(string $system, string $key): ?string;
+    public function trackedCopyRefusal(string $system, string $key, string $boardRoot): ?string;
 }

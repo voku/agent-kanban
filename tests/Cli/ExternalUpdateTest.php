@@ -7,6 +7,8 @@ namespace voku\AgentKanban\Tests\Cli;
 use PHPUnit\Framework\TestCase;
 use voku\AgentKanban\Cli\CliApplication;
 use voku\AgentKanban\Tests\Support\ContextIssueProvider;
+use voku\AgentKanban\Tests\Support\RecordingPersistencePolicy;
+use voku\AgentKanban\Tests\Support\UpdatingContextIssueProvider;
 use voku\AgentKanban\Tests\Support\UpdatingIssueProvider;
 
 final class ExternalUpdateTest extends TestCase
@@ -84,14 +86,28 @@ final class ExternalUpdateTest extends TestCase
         return $this->root . '/todo/cards/ABC-1.md';
     }
 
+    public function testTheHostPolicyIsAskedWithTheBoardTheCommandWritesTo(): void
+    {
+        $before = file_get_contents($this->card());
+        $policy = new RecordingPersistencePolicy(trackedRefusal: 'not a tracked source');
+
+        [$exit, $stdout] = $this->runCli(['--query=Planned', '--apply', '--refresh-briefs', '--provider-class=' . UpdatingContextIssueProvider::class], $policy);
+
+        self::assertSame(CliApplication::EXIT_CONFLICT, $exit);
+        self::assertStringContainsString('[refused] ABC-1 taskBrief (not a tracked source)', $stdout);
+        self::assertSame(['tracked demo:ABC-1 ' . realpath($this->root)], $policy->asked);
+        self::assertStringContainsString("## Agent Task Brief\nBrief\n", (string) file_get_contents($this->card()));
+        self::assertNotSame($before, file_get_contents($this->card()));
+    }
+
     /**
      * @param list<string> $arguments
      *
      * @return array{int, string}
      */
-    private function runCli(array $arguments): array
+    private function runCli(array $arguments, ?RecordingPersistencePolicy $policy = null): array
     {
-        $application = new CliApplication($this->root, providerClasses: ['demo' => UpdatingIssueProvider::class]);
+        $application = new CliApplication($this->root, providerClasses: ['demo' => UpdatingIssueProvider::class], persistencePolicy: $policy);
         ob_start();
         try {
             $exit = $application->run(['agent-kanban', 'external-update', ...$arguments]);

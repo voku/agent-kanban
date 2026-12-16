@@ -23,9 +23,9 @@ final class RecordingPersistencePolicy implements ExternalIssuePersistencePolicy
         return $this->localRefusal;
     }
 
-    public function trackedCopyRefusal(string $system, string $key): ?string
+    public function trackedCopyRefusal(string $system, string $key, string $boardRoot): ?string
     {
-        $this->asked[] = sprintf('tracked %s:%s', $system, $key);
+        $this->asked[] = sprintf('tracked %s:%s %s', $system, $key, $boardRoot);
 
         return $this->trackedRefusal;
     }

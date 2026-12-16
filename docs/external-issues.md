@@ -181,17 +181,21 @@ embeds `CliApplication` can pass `persistencePolicy:`, an implementation of:
 ```php
 interface ExternalIssuePersistencePolicy
 {
-    // An attachment file (card context --output) or the --details-dir copy.
+    // An attachment file (card context --output), or the directory of one card's --details-dir copies.
     public function localCopyRefusal(string $system, string $key, string $path): ?string;
 
-    // Issue text in card files: --refresh-briefs, --import-missing and --refresh-summaries.
-    public function trackedCopyRefusal(string $system, string $key): ?string;
+    // Issue text in the card files of the board at $boardRoot:
+    // --refresh-briefs, --import-missing and --refresh-summaries.
+    public function trackedCopyRefusal(string $system, string $key, string $boardRoot): ?string;
 }
 ```
 
 `null` allows the write; any other value refuses it and is shown as the reason.
-The path is absolute with its directory resolved, so a link cannot hide where a
-file lands. `card context` asks before the attachment is fetched and again just
+Paths are absolute with existing directories resolved, so a link cannot hide
+where a file lands, and `$boardRoot` is the board the command works on, wherever
+`--root` points. A `--details-dir` copy is asked about only after the card text
+was allowed, because the card names its copies: a policy that refuses card text
+also gets no details copy. `card context` asks before the attachment is fetched and again just
 before it is written; `external-update` asks before the issue is read, so a
 refused card costs no tracker call, and reports the card, block or summary as `refused`
 while the lane and status still follow the tracker. Without a policy this

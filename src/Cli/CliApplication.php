@@ -910,7 +910,7 @@ final class CliApplication
         $system = $provider->systemName();
         $issues = $this->callProvider($system, static fn (): array => $provider->fetchActiveIssues(ArgvParser::stringOption($parsed, 'query', '') ?? ''));
 
-        $entries = (new ExternalIssueBoardUpdate($context->config, $this->mutationService($context), persistence: $this->persistencePolicy))->run(
+        $entries = (new ExternalIssueBoardUpdate($context->config, $this->mutationService($context), persistence: $this->persistencePolicy, boardRoot: realpath($context->rootPath) ?: $context->rootPath))->run(
             $context->repository->loadAll(),
             $issues,
             $system,
