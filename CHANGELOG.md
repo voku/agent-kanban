@@ -10,7 +10,7 @@ All notable changes to this project will be documented in this file.
 - `CliApplication` accepts `providerClasses` (system name => provider class) from an embedding host, so `--provider-class` can be omitted for `card context` and `external-sync`.
 - `external-update` brings cards in line with the tracker's active issues, one way and only when run: lanes and statuses by default, with `--refresh-summaries`, `--refresh-briefs` (a marked block in the task brief) and `--import-missing` on request. It previews unless `--apply` is given, keeps own status text and own brief text, writes through `CardMutationService`, and reports what board policy or a concurrent edit refused. `external-sync` is unchanged (#89).
 - `externalStatusToLane` in the board configuration maps tracker statuses to lanes without restricting the status text of cards, as `statusToLane` does.
-- `CardMutationService::move(..., status:)` changes lane and status in one write.
+- `CardMutationService::move()` accepts `status`, `summary` and `taskBrief` and writes them together with the lane.
 
 ## 0.5.6 - 2026-12-14
 
