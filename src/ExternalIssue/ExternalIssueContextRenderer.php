@@ -155,18 +155,18 @@ final class ExternalIssueContextRenderer
 
     private function quote(string $text): string
     {
-        return '> ' . str_replace("\n", "\n> ", $this->printable($text));
+        return '> ' . str_replace("\n", "\n> ", str_replace("\r", '', self::printable($text)));
     }
 
     private function singleLine(string $text): string
     {
-        return trim(preg_replace('/\s+/u', ' ', $this->printable($text)) ?? '');
+        return trim(preg_replace('/\s+/u', ' ', self::printable($text)) ?? '');
     }
 
     /** Drops control characters and bidirectional overrides, which could disguise text in a terminal. */
-    private function printable(string $text): string
+    public static function printable(string $text): string
     {
-        return preg_replace('/[\x{00}-\x{08}\x{0B}-\x{1F}\x{7F}-\x{9F}\x{202A}-\x{202E}\x{2066}-\x{2069}]/u', '', mb_scrub($text, 'UTF-8')) ?? '';
+        return preg_replace('/[\x{00}-\x{08}\x{0B}\x{0C}\x{0E}-\x{1F}\x{7F}-\x{9F}\x{202A}-\x{202E}\x{2066}-\x{2069}]/u', '', mb_scrub($text, 'UTF-8')) ?? '';
     }
 
     private function time(?DateTimeImmutable $time): ?string
