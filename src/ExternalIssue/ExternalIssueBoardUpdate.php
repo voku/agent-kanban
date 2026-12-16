@@ -25,6 +25,8 @@ final readonly class ExternalIssueBoardUpdate
         private BoardConfig $config,
         private CardMutationService $mutations,
         private ExternalIssueBrief $brief = new ExternalIssueBrief(),
+        private ?ExternalIssuePersistencePolicy $persistence = null,
+        private string $boardRoot = '',
     ) {
     }
 
@@ -54,7 +56,7 @@ final readonly class ExternalIssueBoardUpdate
             }
             $seen[$issue->key] = true;
             foreach ($cardsByKey[$issue->key] ?? [] as $card) {
-                array_push($entries, ...$this->updateCard($card, $issue, $options, $details));
+                array_push($entries, ...$this->updateCard($card, $issue, $system, $options, $details));
             }
             if (isset($cardsByKey[$issue->key])) {
                 continue;
@@ -98,6 +100,10 @@ final readonly class ExternalIssueBoardUpdate
         }
 
         $id = $cardId->toString();
+        $persistenceRefusal = $this->persistenceRefusal($system, $issue->key, $id, $details);
+        if ($persistenceRefusal !== null) {
+            return [new ExternalIssueUpdateEntry(ExternalIssueUpdateState::Refused, $issue->key, $id, 'card', to: $summary, reason: $persistenceRefusal)];
+        }
         $copies = null;
         try {
             $context = $details->read($issue->key);
@@ -129,7 +135,7 @@ final readonly class ExternalIssueBoardUpdate
     }
 
     /** @return list<ExternalIssueUpdateEntry> */
-    private function updateCard(Card $card, ExternalIssueRecord $issue, ExternalIssueUpdateOptions $options, ?ExternalIssueDetails $details): array
+    private function updateCard(Card $card, ExternalIssueRecord $issue, string $system, ExternalIssueUpdateOptions $options, ?ExternalIssueDetails $details): array
     {
         $id = $card->id->toString();
         $entries = [];
@@ -141,7 +147,10 @@ final readonly class ExternalIssueBoardUpdate
         $localSummary = $card->summary !== '' ? $card->summary : $card->title;
         $newSummary = null;
         if (ExternalIssueBrief::normalize($summary) !== ExternalIssueBrief::normalize($localSummary)) {
-            if ($options->refreshSummaries && $summary !== '') {
+            $summaryRefusal = $options->refreshSummaries ? $this->persistence?->trackedCopyRefusal($system, $issue->key, $this->boardRoot) : null;
+            if ($summaryRefusal !== null) {
+                $entry(ExternalIssueUpdateState::Refused, 'summary', $localSummary, $summary, $summaryRefusal);
+            } elseif ($options->refreshSummaries && $summary !== '') {
                 $newSummary = $summary;
             } else {
                 $entry(ExternalIssueUpdateState::Noted, 'summary', $localSummary, $summary);
@@ -152,6 +161,10 @@ final readonly class ExternalIssueBoardUpdate
         if ($options->refreshBriefs && $details !== null) {
             $copies = null;
             try {
+                $persistenceRefusal = $this->persistenceRefusal($system, $issue->key, $id, $details);
+                if ($persistenceRefusal !== null) {
+                    throw new RuntimeException($persistenceRefusal);
+                }
                 $context = $details->read($issue->key);
                 if (!$context->isComplete()) {
                     throw new RuntimeException('the issue could only be read partly, so the current block is kept: ' . implode('; ', $context->gaps));
@@ -211,6 +224,26 @@ final readonly class ExternalIssueBoardUpdate
         }
 
         return $entries;
+    }
+
+    /**
+     * The host's persistence policy for copying this issue's text into its card and, with a details directory, into
+     * that directory. Asked before the issue is read, so a refused write costs no tracker call.
+     */
+    private function persistenceRefusal(string $system, string $key, string $cardId, ExternalIssueDetails $details): ?string
+    {
+        if ($this->persistence === null) {
+            return null;
+        }
+        $directory = $details->directory();
+        if ($directory !== null) {
+            // A preview does not create the directory, so its parent is resolved instead.
+            $parent = realpath(dirname($directory));
+            $directory = (realpath($directory) ?: ($parent === false ? $directory : $parent . '/' . basename($directory))) . '/' . $cardId;
+        }
+
+        return $this->persistence->trackedCopyRefusal($system, $key, $this->boardRoot)
+            ?? ($directory === null ? null : $this->persistence->localCopyRefusal($system, $key, $directory));
     }
 
     /** @return string|null why the change was refused; null when it was made, or with a preview would be */

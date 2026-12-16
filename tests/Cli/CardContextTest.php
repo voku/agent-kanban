@@ -9,6 +9,7 @@ use PHPUnit\Framework\TestCase;
 use voku\AgentKanban\Cli\CliApplication;
 use voku\AgentKanban\Tests\Support\ContextIssueProvider;
 use voku\AgentKanban\Tests\Support\FakeExternalIssueProvider;
+use voku\AgentKanban\Tests\Support\RecordingPersistencePolicy;
 
 final class CardContextTest extends TestCase
 {
@@ -105,6 +106,28 @@ final class CardContextTest extends TestCase
         self::assertSame(ContextIssueProvider::PNG, file_get_contents($path));
     }
 
+    public function testTheHostPolicyDecidesOnTheResolvedPathBeforeAndAfterTheFetch(): void
+    {
+        mkdir($this->root . '/real');
+        symlink($this->root . '/real', $this->root . '/link');
+        try {
+            $refusing = new RecordingPersistencePolicy(localRefusal: 'external_issues.persistence is "none"');
+            [$exit, $message] = $this->runJson(['card', 'context', 'ABC-1', '--attachment=shot', '--output=' . $this->root . '/link/shot.png'], $refusing);
+
+            self::assertSame(1, $exit);
+            self::assertSame('external_issues.persistence is "none"', $message);
+            self::assertSame(['local demo:acme/shop#7 ' . realpath($this->root) . '/real/shot.png'], $refusing->asked);
+            self::assertFileDoesNotExist($this->root . '/real/shot.png');
+
+            $allowing = new RecordingPersistencePolicy();
+            self::assertSame(0, $this->runInProcess(['card', 'context', 'ABC-1', '--attachment=shot', '--output=' . $this->root . '/link/shot.png'], $allowing)[0]);
+            self::assertCount(2, $allowing->asked);
+            self::assertSame(ContextIssueProvider::PNG, file_get_contents($this->root . '/real/shot.png'));
+        } finally {
+            exec('rm -rf ' . escapeshellarg($this->root . '/real') . ' ' . escapeshellarg($this->root . '/link'));
+        }
+    }
+
     #[DataProvider('refusedAttachments')]
     public function testARefusedAttachmentFailsClearlyAndWritesNothing(string $id, int $exitCode, string $reason): void
     {
@@ -192,9 +215,9 @@ final class CardContextTest extends TestCase
      *
      * @return array{int, string}
      */
-    private function runJson(array $arguments): array
+    private function runJson(array $arguments, ?RecordingPersistencePolicy $policy = null): array
     {
-        [$exit, $stdout] = $this->runInProcess([...$arguments, '--format=json']);
+        [$exit, $stdout] = $this->runInProcess([...$arguments, '--format=json'], $policy);
         $decoded = json_decode($stdout, true, flags: JSON_THROW_ON_ERROR);
         self::assertIsArray($decoded);
         self::assertIsString($decoded['message'] ?? null);
@@ -207,9 +230,9 @@ final class CardContextTest extends TestCase
      *
      * @return array{int, string}
      */
-    private function runInProcess(array $arguments): array
+    private function runInProcess(array $arguments, ?RecordingPersistencePolicy $policy = null): array
     {
-        $application = new CliApplication($this->root, providerClasses: ['demo' => ContextIssueProvider::class]);
+        $application = new CliApplication($this->root, providerClasses: ['demo' => ContextIssueProvider::class], persistencePolicy: $policy);
         ob_start();
         try {
             $exit = $application->run(['agent-kanban', ...$arguments]);

@@ -26,6 +26,7 @@ use voku\AgentKanban\ExternalIssue\ExternalIssueComparator;
 use voku\AgentKanban\ExternalIssue\ExternalIssueContextProvider;
 use voku\AgentKanban\ExternalIssue\ExternalIssueContextRenderer;
 use voku\AgentKanban\ExternalIssue\ExternalIssueDetails;
+use voku\AgentKanban\ExternalIssue\ExternalIssuePersistencePolicy;
 use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
 use voku\AgentKanban\ExternalIssue\ExternalIssueUpdateEntry;
 use voku\AgentKanban\ExternalIssue\ExternalIssueUpdateOptions;
@@ -101,11 +102,15 @@ final class CliApplication
      * @param array<string, string> $providerClasses external system name (as in `External issue: <system>:<key>`) =>
      *                                               provider class the embedding host ships; `--provider-class`
      *                                               overrides it. This package itself ships none.
+     * @param ExternalIssuePersistencePolicy|null $persistencePolicy the embedding host's decision whether tracker
+     *                                                               content may be written into files; null writes
+     *                                                               as without a host
      */
     public function __construct(
         private readonly string $defaultRootPath,
         private readonly BoardContextFactory $contextFactory = new BoardContextFactory(),
         private readonly array $providerClasses = [],
+        private readonly ?ExternalIssuePersistencePolicy $persistencePolicy = null,
     ) {
     }
 
@@ -516,9 +521,11 @@ final class CliApplication
         if ($attachmentId !== null && $outputPath !== null) {
             $attachment = $issue->attachment($attachmentId)
                 ?? throw new NotFoundException(sprintf('Issue %s has no attachment "%s".', $issue->key, $attachmentId), cardId: $id->toString());
+            $this->assertPersistenceAllows($system, $issue->key, $outputPath, $id);
             $file = $this->callProvider($system, static fn () => ExternalIssueAttachmentFile::fetch($provider, $issue->key, $attachment));
             // The tracker took its time; a directory replaced meanwhile must not redirect the file.
             $this->assertOutsideBoard($context, $outputPath);
+            $this->assertPersistenceAllows($system, $issue->key, $outputPath, $id);
             $file->writeTo($outputPath);
             if ($output->isJson()) {
                 echo $this->contextEnvelope('external-issue-attachment', [
@@ -571,6 +578,22 @@ final class CliApplication
             'generatedAt'   => (new DateTimeImmutable())->format('Y-m-d\TH:i:sP'),
             ...$data,
         ], $output->compact);
+    }
+
+    /** The host's persistence policy for one attachment file; the path is resolved, so no link hides where it lands. */
+    private function assertPersistenceAllows(string $system, string $key, string $outputPath, CardId $id): void
+    {
+        if ($this->persistencePolicy === null) {
+            return;
+        }
+        $directory = realpath(dirname($outputPath));
+        if ($directory === false) {
+            throw new ValidationException(sprintf('Output directory does not exist: %s', dirname($outputPath)), field: 'output');
+        }
+        $refusal = $this->persistencePolicy->localCopyRefusal($system, $key, $directory . '/' . basename($outputPath));
+        if ($refusal !== null) {
+            throw new ValidationException($refusal, field: 'output', cardId: $id->toString());
+        }
     }
 
     /** A file from the tracker may be less public than the board: never next to the cards, never where Git would add it. */
@@ -887,7 +910,7 @@ final class CliApplication
         $system = $provider->systemName();
         $issues = $this->callProvider($system, static fn (): array => $provider->fetchActiveIssues(ArgvParser::stringOption($parsed, 'query', '') ?? ''));
 
-        $entries = (new ExternalIssueBoardUpdate($context->config, $this->mutationService($context)))->run(
+        $entries = (new ExternalIssueBoardUpdate($context->config, $this->mutationService($context), persistence: $this->persistencePolicy, boardRoot: realpath($context->rootPath) ?: $context->rootPath))->run(
             $context->repository->loadAll(),
             $issues,
             $system,

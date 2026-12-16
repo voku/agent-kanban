@@ -24,6 +24,7 @@ use voku\AgentKanban\ExternalIssue\ExternalIssueUpdateEntry;
 use voku\AgentKanban\ExternalIssue\ExternalIssueUpdateOptions;
 use voku\AgentKanban\Mutation\CardMutationService;
 use voku\AgentKanban\Repository\MarkdownCardRepository;
+use voku\AgentKanban\Tests\Support\RecordingPersistencePolicy;
 
 final class ExternalIssueBoardUpdateTest extends TestCase
 {
@@ -279,6 +280,52 @@ final class ExternalIssueBoardUpdateTest extends TestCase
         self::assertSame([], glob($this->root . '/details/*'));
     }
 
+    public function testTheHostPolicyRefusesTrackedCopiesBeforeTheIssueIsReadWhileTheLaneStillFollows(): void
+    {
+        $this->card('ABC-1', 'BACKLOG', 'Backlog', summary: 'Old');
+        $before = $this->load('ABC-1')->taskBrief;
+        $policy = new RecordingPersistencePolicy(trackedRefusal: 'demo:ABC is not a tracked source');
+        $issues = [$this->issue('ABC-1', 'Planned'), $this->issue('ABC-2', 'Backlog')];
+
+        $update = new ExternalIssueBoardUpdate($this->config, $this->service(), persistence: $policy, boardRoot: '/board');
+        $entries = array_map(
+            static fn (ExternalIssueUpdateEntry $entry): string => sprintf('%s %s %s: %s', $entry->state->value, $entry->cardId, $entry->field, $entry->reason ?? ''),
+            $update->run($this->repository->loadAll(), $issues, 'demo', new ExternalIssueUpdateOptions(apply: true, importMissing: true, refreshBriefs: true, refreshSummaries: true), $this->details()),
+        );
+
+        self::assertSame([
+            'refused ABC-1 summary: demo:ABC is not a tracked source',
+            'refused ABC-1 taskBrief: demo:ABC is not a tracked source',
+            'applied ABC-1 status: ',
+            'applied ABC-1 lane: ',
+            'refused ABC-2 card: demo:ABC is not a tracked source',
+        ], $entries);
+        self::assertSame(['tracked demo:ABC-1 /board', 'tracked demo:ABC-1 /board', 'tracked demo:ABC-2 /board'], $policy->asked);
+        self::assertSame($before, $this->load('ABC-1')->taskBrief);
+        self::assertSame('Old', $this->load('ABC-1')->summary);
+        self::assertFileDoesNotExist($this->root . '/todo/cards/ABC-2.md');
+        self::assertSame([], glob($this->root . '/details/*'));
+    }
+
+    public function testTheHostPolicyRefusesTheDetailsDirectoryAndNamesItsReason(): void
+    {
+        $this->card('ABC-1', 'BACKLOG', 'Backlog');
+        $policy = new RecordingPersistencePolicy(localRefusal: 'the details directory is not ignored by Git');
+
+        $update = new ExternalIssueBoardUpdate($this->config, $this->service(), persistence: $policy, boardRoot: '/board');
+        $entries = $update->run($this->repository->loadAll(), [$this->issue('ABC-1', 'Backlog')], 'demo', new ExternalIssueUpdateOptions(apply: true, refreshBriefs: true), $this->details());
+
+        self::assertSame('the details directory is not ignored by Git', $entries[0]->reason);
+        self::assertSame(['tracked demo:ABC-1 /board', 'local demo:ABC-1 ' . realpath($this->root . '/details') . '/ABC-1'], $policy->asked);
+        self::assertSame([], glob($this->root . '/details/*'));
+
+        // A preview resolves a details directory that does not exist yet through its parent.
+        $policy = new RecordingPersistencePolicy(localRefusal: 'no');
+        (new ExternalIssueBoardUpdate($this->config, $this->service(), persistence: $policy, boardRoot: '/board'))
+            ->run($this->repository->loadAll(), [$this->issue('ABC-1', 'Backlog')], 'demo', new ExternalIssueUpdateOptions(refreshBriefs: true), $this->details(directory: '/details/../new'));
+        self::assertSame(['tracked demo:ABC-1 /board', 'local demo:ABC-1 ' . realpath($this->root) . '/new/ABC-1'], $policy->asked);
+    }
+
     public function testADescriptionThatWasExtendedIsShownAgain(): void
     {
         $old = str_repeat('The template text of every issue. ', 10);
@@ -334,11 +381,11 @@ final class ExternalIssueBoardUpdateTest extends TestCase
      *
      * @return list<string>
      */
-    private function update(array $issues, ExternalIssueUpdateOptions $options, ?ExternalIssueDetails $details = null): array
+    private function update(array $issues, ExternalIssueUpdateOptions $options, ?ExternalIssueDetails $details = null, ?RecordingPersistencePolicy $policy = null): array
     {
         return array_map(
             static fn (ExternalIssueUpdateEntry $entry): string => trim(sprintf('%s %s %s %s', $entry->state->value, $entry->cardId ?? $entry->externalKey, $entry->field, $entry->to ?? '')),
-            (new ExternalIssueBoardUpdate($this->config, $this->service()))->run($this->repository->loadAll(), $issues, 'demo', $options, $details),
+            (new ExternalIssueBoardUpdate($this->config, $this->service(), persistence: $policy, boardRoot: '/board'))->run($this->repository->loadAll(), $issues, 'demo', $options, $details),
         );
     }
 
@@ -346,7 +393,7 @@ final class ExternalIssueBoardUpdateTest extends TestCase
      * @param string|null $body null: the issue cannot be read
      * @param list<string> $gaps
      */
-    private function details(?string $body = 'A report', array $gaps = [], string $commentAuthor = 'Erika', string $filename = 'shot.png'): ExternalIssueDetails
+    private function details(?string $body = 'A report', array $gaps = [], string $commentAuthor = 'Erika', string $filename = 'shot.png', string $directory = '/details'): ExternalIssueDetails
     {
         $provider = new class ($body, $gaps, $commentAuthor, $filename) implements ExternalIssueContextProvider {
             /** @param list<string> $gaps */
@@ -386,6 +433,6 @@ final class ExternalIssueBoardUpdateTest extends TestCase
             }
         };
 
-        return new ExternalIssueDetails($provider, $this->root . '/details');
+        return new ExternalIssueDetails($provider, $this->root . $directory);
     }
 }
