@@ -31,6 +31,9 @@ credentials of any kind.
 | `verification-report` | `agent-kanban verify --format=json`, `JsonBoardRenderer::verificationReportToArray()` |
 | `mutation-result` | `agent-kanban card create/update/move/claim/release/archive/restore --format=json` |
 | `external-issue-drift` | `agent-kanban external-sync --format=json` |
+| `external-issue-context` | `agent-kanban card context <ID> --format=json`; texts are `{text, length, truncated}`, `gaps` names what could not be read |
+| `external-issue-comment` | `agent-kanban card context <ID> --comment=<id> --format=json` |
+| `external-issue-attachment` | `agent-kanban card context <ID> --attachment=<id> --output=<new file> --format=json` |
 | `error` | Any command that throws `ValidationException` / `NotFoundException` / `ConfigurationException` / `ExternalProviderException` with `--format=json` |
 | `conflict-error` | Any command that throws `ConflictException` with `--format=json` |
 

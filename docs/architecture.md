@@ -78,7 +78,8 @@ break was preferred over carrying the old architecture forward); see
   either fully succeeding or leaving the original file untouched.
 - **`ExternalIssue\`** — `ExternalIssueProvider` (interface, implemented by
   the host), `ExternalIssueComparator` (structured drift between local cards
-  and remote records). No network code, no Jira-specific strings, anywhere
+  and remote records), `ExternalIssueContextProvider` (one issue's text,
+  comments and attachments, read on demand by `card context`). No network code, no Jira-specific strings, anywhere
   in this namespace. See `docs/external-issues.md`.
 - **`Cli\`** — `CliApplication` and its small collaborators
   (`ArgvParser`, `BoardContextFactory`, `OutputFormat`). Every command is a

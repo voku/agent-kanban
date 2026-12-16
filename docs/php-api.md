@@ -169,4 +169,10 @@ $drift = (new ExternalIssueComparator())->compare($board->cards, $records, $conf
 // $drift->entries: list<ExternalIssueDriftEntry>, each with a DriftKind
 ```
 
-See `docs/external-issues.md` for implementing `ExternalIssueProvider`.
+`ExternalIssueContextProvider::issueContext(string $key): ExternalIssueContext`
+reads one whole issue (text, comments, attachments, `$gaps`), and
+`ExternalIssueAttachmentFile::fetch($provider, $key, $attachment)` returns one
+attachment after its size and type were checked.
+
+See `docs/external-issues.md` for implementing `ExternalIssueProvider` and
+`ExternalIssueContextProvider`.
