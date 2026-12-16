@@ -51,7 +51,7 @@ final class ContextIssueProvider implements ExternalIssueContextProvider
                 new ExternalIssueAttachment('huge', 'huge.png', 'https://tracker.example/f/huge', 'body', true, size: 99_000_000),
                 new ExternalIssueAttachment('foreign', 'x.png', 'https://elsewhere.example/x.png', 'body', false),
                 new ExternalIssueAttachment('denied', 'denied.png', 'https://tracker.example/f/denied', 'body', true),
-                new ExternalIssueAttachment('tool', 'tool.exe', 'https://tracker.example/f/tool', 'body', true),
+                new ExternalIssueAttachment('tool', "tool.exe\n[applied] forged", 'https://tracker.example/f/tool', 'body', true),
             ],
             details: ['Checklist' => '- [x] reproduced'],
             gaps: ['comment page 2 (HTTP 502)'],

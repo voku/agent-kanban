@@ -120,7 +120,7 @@ final class CardContextTest extends TestCase
         yield 'oversize, not even requested' => ['huge', 6, 'larger than the limit'];
         yield 'foreign host, not even requested' => ['foreign', 6, 'is not fetched'];
         yield 'login page instead of an image' => ['login', 6, 'does not match its name'];
-        yield 'unsupported type' => ['tool', 6, 'not a supported file type'];
+        yield 'unsupported type' => ['tool', 6, 'Attachment "tool" (tool.exe [applied] forged) is not a supported file type'];
     }
 
     public function testAnAttachmentNeverLandsInTheBoardDirectory(): void
@@ -149,8 +149,15 @@ final class CardContextTest extends TestCase
 
             self::assertSame(0, $this->runInProcess(['card', 'context', 'ABC-1', '--attachment=shot', '--output=' . $repository . '/ignored.png'])[0]);
             self::assertFileExists($repository . '/ignored.png');
+
+            // A link hides the work tree, and a Git that cannot answer proves nothing.
+            symlink($repository, $this->root . '/link');
+            self::assertSame(1, $this->runJson(['card', 'context', 'ABC-1', '--attachment=shot', '--output=' . $this->root . '/link/shot.png'])[0]);
+            file_put_contents($repository . '/.git/config', 'broken');
+            self::assertSame(1, $this->runJson(['card', 'context', 'ABC-1', '--attachment=shot', '--output=' . $repository . '/.git/../ignored2.png'])[0]);
+            self::assertFileDoesNotExist($repository . '/shot.png');
         } finally {
-            exec('rm -rf ' . escapeshellarg($repository));
+            exec('rm -rf ' . escapeshellarg($repository) . ' ' . escapeshellarg($this->root . '/link'));
         }
     }
 

@@ -33,7 +33,7 @@ final class ExternalIssueComparator
      */
     public function compare(CardCollection $cards, array $remoteIssues, BoardConfig $config, ?string $system = null): ExternalIssueDrift
     {
-        $localByKey = self::cardsByExternalKey($cards, $system);
+        $localByKey = $this->indexCardsByExternalKey($cards, $system);
         $remoteByKey = [];
         foreach ($remoteIssues as $issue) {
             $remoteByKey[$issue->key] = $issue;
@@ -103,28 +103,32 @@ final class ExternalIssueComparator
     }
 
     /**
-     * The cards that take part for `$system`, by explicit reference key, else by card ID (see the class docblock).
-     *
      * @return array<string, Card>
      */
-    public static function cardsByExternalKey(CardCollection $cards, ?string $system): array
+    private function indexCardsByExternalKey(CardCollection $cards, ?string $system): array
     {
         $byKey = [];
         foreach ($cards->all() as $card) {
-            if ($card->externalIssue !== null) {
-                if ($system !== null && $card->externalIssue->system !== $system) {
-                    continue;
-                }
-
-                $key = $card->externalIssue->key;
-            } else {
-                $key = $card->id->toString();
+            $key = self::externalKey($card, $system);
+            if ($key !== null) {
+                $byKey[$key] = $card;
             }
-
-            $byKey[$key] = $card;
         }
 
         return $byKey;
+    }
+
+    /**
+     * The key `$card` has in `$system`: its explicit reference, else its card ID. Null when it names another system.
+     */
+    public static function externalKey(Card $card, ?string $system): ?string
+    {
+        $reference = $card->externalIssue;
+        if ($reference === null) {
+            return $card->id->toString();
+        }
+
+        return $system !== null && $reference->system !== $system ? null : $reference->key;
     }
 
     /**

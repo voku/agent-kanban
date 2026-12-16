@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentKanban\ExternalIssue;
 
 use voku\AgentKanban\Domain\Card;
+use voku\AgentKanban\Exception\ValidationException;
 
 /**
  * The generated part of a task brief: a marked block with the external issue's text. Everything outside the markers
@@ -17,12 +18,9 @@ final class ExternalIssueBrief
     /** Shorter descriptions match almost any card, so they are always shown. */
     private const int COPY_DETECTION_MIN_LENGTH = 40;
 
-    /** Only the start is compared: a copied description is often continued with own notes. */
-    private const int COPY_DETECTION_PREFIX_LENGTH = 200;
-
     /**
      * The card's brief with a current block for `$issue`: an existing block is replaced in place, otherwise the block
-     * is appended.
+     * is appended. Broken or repeated markers are refused.
      *
      * @param array<string, string> $localPaths attachment id => path of the local copy
      */
@@ -34,14 +32,20 @@ final class ExternalIssueBrief
         $before = trim($taskBrief);
         $after = '';
         $startAt = strpos($taskBrief, $start);
-        $endAt = $startAt === false ? false : strpos($taskBrief, $end, $startAt);
-        if ($startAt !== false && $endAt !== false) {
+        $endAt = strpos($taskBrief, $end);
+        if ($startAt !== false || $endAt !== false) {
+            // Without one clear block nobody can tell generated text from notes, and a guess would delete notes.
+            if ($startAt === false || $endAt === false || $endAt < $startAt || substr_count($taskBrief, $start) !== 1 || substr_count($taskBrief, $end) !== 1) {
+                throw new ValidationException(sprintf('The task brief must have exactly one "%s" followed by one "%s"; repair the markers by hand.', $start, $end), field: 'taskBrief');
+            }
             $before = trim(substr($taskBrief, 0, $startAt));
             $after = trim(substr($taskBrief, $endAt + strlen($end)));
         }
 
         $ownText = $card === null ? '' : implode("\n", [$card->summary, $card->nextAction, $before, $after, $card->handoffNotes, $card->extraSectionsRaw]);
-        $block = $start . "\n" . $this->content($issue, $ownText, $localPaths) . "\n" . $end;
+        // Any external value, not only the text, could otherwise contain a marker and end the block early.
+        $content = preg_replace('/<!--(\s*[a-z0-9-]+-sync:)/i', '<!- -$1', $this->content($issue, $ownText, $localPaths)) ?? '';
+        $block = $start . "\n" . $content . "\n" . $end;
 
         return implode("\n\n", array_filter([$before, $block, $after], static fn (string $part): bool => $part !== ''));
     }
@@ -52,10 +56,21 @@ final class ExternalIssueBrief
         return trim(preg_replace('/[^\p{L}\p{N}]+/u', ' ', mb_strtolower(mb_scrub($text, 'UTF-8'))) ?? '');
     }
 
-    /** One line of tracker text without control characters, safe for a card field. */
+    /** One line of tracker text without control characters and link credentials, safe for a card field or a report. */
     public static function singleLine(string $text): string
     {
-        return trim(preg_replace('/[\s\p{Cc}]+/u', ' ', mb_scrub($text, 'UTF-8')) ?? '');
+        $text = preg_replace('/[\s\p{Cc}]+/u', ' ', mb_scrub($text, 'UTF-8')) ?? '';
+
+        return trim(self::redact(ExternalIssueContextRenderer::printable($text)));
+    }
+
+    private static function redact(string $text): string
+    {
+        $value = '[^\s)\]&"\'<>]';
+        $text = preg_replace('/([?&#](?:amp;)?(?:[a-z_-]*(?:token|password|secret|signature|key)|jwt|auth)=)' . $value . '+/i', '$1[redacted]', $text) ?? '';
+
+        // Any long opaque parameter value may be a capability URL.
+        return preg_replace('/([?&#][\w.;-]+=)' . $value . '{24,}/', '$1[redacted]', $text) ?? '';
     }
 
     /** @param array<string, string> $localPaths */
@@ -112,11 +127,8 @@ final class ExternalIssueBrief
     private function quote(string $text): string
     {
         $text = str_replace(["\r\n", "\r"], "\n", trim(mb_scrub($text, 'UTF-8')));
-        $text = preg_replace('/[^\P{Cc}\n\t]/u', '', $text) ?? '';
-        $text = preg_replace('/([?&#](?:[a-z_-]*(?:token|password|secret|signature|key)|jwt|auth)=)[^\s)\]&"\'<>]+/i', '$1[redacted]', $text) ?? '';
-        // Any long opaque parameter value may be a capability URL.
-        $text = preg_replace('/([?&#][\w.-]+=)[^\s)\]&"\'<>]{24,}/', '$1[redacted]', $text) ?? '';
-        $text = preg_replace('/<!--(\s*[a-z0-9-]+-sync:)/i', '<!- -$1', $text) ?? '';
+        $text = ExternalIssueContextRenderer::printable($text);
+        $text = self::redact($text);
         if (mb_strlen($text) > self::MAX_TEXT_LENGTH) {
             $text = mb_substr($text, 0, self::MAX_TEXT_LENGTH) . "\n[shortened; the full text is in the tracker]";
         }
@@ -129,7 +141,7 @@ final class ExternalIssueBrief
         $needle = self::normalize($text);
 
         return mb_strlen($needle) >= self::COPY_DETECTION_MIN_LENGTH
-            && str_contains(self::normalize($ownText), mb_substr($needle, 0, self::COPY_DETECTION_PREFIX_LENGTH));
+            && str_contains(self::normalize($ownText), $needle);
     }
 
     private function marker(string $system, string $position): string

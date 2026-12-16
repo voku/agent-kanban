@@ -69,6 +69,11 @@ final class ExternalUpdateTest extends TestCase
         self::assertSame(CliApplication::EXIT_USAGE_ERROR, $exit);
         self::assertStringContainsString('must not be inside the board', $stdout);
 
+        symlink($this->root . '/todo/cards', $this->root . '/link');
+        [$exit, $stdout] = $this->runCli(['--refresh-briefs', '--details-dir=' . $this->root . '/link', '--format=json']);
+        self::assertSame(CliApplication::EXIT_USAGE_ERROR, $exit);
+        self::assertStringContainsString('must not be inside the board', $stdout);
+
         [$exit, $stdout] = $this->runCli(['--provider-class=' . ContextIssueProvider::class, '--format=json']);
         self::assertSame(CliApplication::EXIT_CONFIGURATION_ERROR, $exit);
         self::assertStringContainsString('does not implement ExternalIssueProvider', $stdout);

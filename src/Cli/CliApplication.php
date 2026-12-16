@@ -21,6 +21,7 @@ use voku\AgentKanban\Exception\NotFoundException;
 use voku\AgentKanban\Exception\ValidationException;
 use voku\AgentKanban\ExternalIssue\ExternalIssueAttachmentFile;
 use voku\AgentKanban\ExternalIssue\ExternalIssueBoardUpdate;
+use voku\AgentKanban\ExternalIssue\ExternalIssueBrief;
 use voku\AgentKanban\ExternalIssue\ExternalIssueComparator;
 use voku\AgentKanban\ExternalIssue\ExternalIssueContextProvider;
 use voku\AgentKanban\ExternalIssue\ExternalIssueContextRenderer;
@@ -566,22 +567,40 @@ final class CliApplication
     }
 
     /** A file from the tracker may be less public than the board: never next to the cards, never where Git would add it. */
-    private function assertOutsideBoard(BoardContext $context, string $outputPath, bool $isDirectory = false): void
+    private function assertOutsideBoard(BoardContext $context, string $outputPath): void
     {
         $directory = realpath(dirname($outputPath));
         if ($directory === false) {
             throw new ValidationException(sprintf('Output directory does not exist: %s', dirname($outputPath)), field: 'output');
         }
-        $target = $directory . '/' . basename($outputPath) . ($isDirectory ? '/file' : '');
+        $this->assertPrivateLocation($context, $directory, basename($outputPath));
+    }
+
+    /** @param string $directory the resolved directory, so that no symbolic link hides where a file lands */
+    private function assertPrivateLocation(BoardContext $context, string $directory, string $file): void
+    {
         foreach ([$context->config->cardDirectory, $context->config->legacyCardDirectory, $context->config->archiveDirectory] as $boardDirectory) {
             $boardPath = $boardDirectory === null ? false : realpath($context->rootPath . '/' . $boardDirectory);
-            if ($boardPath !== false && str_starts_with($target, $boardPath . '/')) {
+            if ($boardPath !== false && str_starts_with($directory . '/', $boardPath . '/')) {
                 throw new ValidationException('The output must not be inside the board\'s card or archive directory.', field: 'output');
             }
         }
-        // Exit 1 means: inside a work tree and not ignored. Outside a repository Git fails with 128.
-        if ($this->runGit($directory, ['check-ignore', '--quiet', '--', $target])[0] === 1) {
+
+        // Git must say that the file is ignored. Any other answer, also a failure, counts as "would be added".
+        if ($this->isInsideWorkTree($directory) && $this->runGit(is_dir($directory) ? $directory : dirname($directory), ['check-ignore', '--quiet', '--', $directory . '/' . $file])[0] !== 0) {
             throw new ValidationException('The output must be outside the repository or ignored by Git.', field: 'output');
+        }
+    }
+
+    private function isInsideWorkTree(string $directory): bool
+    {
+        for ($parent = $directory; ; $parent = dirname($parent)) {
+            if (file_exists($parent . '/.git')) {
+                return true;
+            }
+            if ($parent === dirname($parent)) {
+                return false;
+            }
         }
     }
 
@@ -839,7 +858,12 @@ final class CliApplication
                 throw new ValidationException('--details-dir requires --import-missing or --refresh-briefs.', field: 'details-dir');
             }
             $detailsDirectory = rtrim($detailsDirectory, '/');
-            $this->assertOutsideBoard($context, $detailsDirectory, true);
+            $parent = realpath(dirname($detailsDirectory));
+            $resolved = realpath($detailsDirectory);
+            if ($parent === false || ($resolved === false && is_link($detailsDirectory))) {
+                throw new ValidationException(sprintf('Directory does not exist: %s', dirname($detailsDirectory)), field: 'details-dir');
+            }
+            $this->assertPrivateLocation($context, $resolved === false ? $parent . '/' . basename($detailsDirectory) : $resolved, 'attachment');
             if ($options->apply && !is_dir($detailsDirectory) && !mkdir($detailsDirectory, 0o700) && !is_dir($detailsDirectory)) {
                 throw new ConfigurationException(sprintf('Could not create directory %s.', $detailsDirectory));
             }
@@ -875,14 +899,14 @@ final class CliApplication
         } else {
             echo sprintf("%s: %d active issue(s) in %s\n", $options->apply ? 'Update' : 'Preview, nothing is written without --apply', count($issues), $system);
             foreach ($entries as $entry) {
-                echo $this->sanitizeForOutput(sprintf(
-                    "[%s] %s %s%s%s\n",
+                echo ExternalIssueBrief::singleLine(sprintf(
+                    '[%s] %s %s%s%s',
                     $entry->state->value,
                     $entry->cardId ?? $entry->externalKey,
                     $entry->field,
                     $entry->to === null ? '' : ': ' . ($entry->from === null ? '' : $entry->from . ' -> ') . $entry->to,
                     $entry->reason === null ? '' : ' (' . $entry->reason . ')',
-                ));
+                )) . "\n";
             }
         }
 
@@ -1058,6 +1082,11 @@ final class CliApplication
 
     private function reportError(AgentKanbanException $exception, OutputOptions $output): int
     {
+        $message = $this->sanitizeForOutput($exception->getMessage());
+        if ($exception instanceof ExternalProviderException) {
+            // May quote the tracker, whose text must not look like further output lines.
+            $message = trim(preg_replace('/\s+/u', ' ', $message) ?? '');
+        }
         $exitCode = match (true) {
             $exception instanceof NotFoundException           => self::EXIT_NOT_FOUND,
             $exception instanceof ConflictException            => self::EXIT_CONFLICT,
@@ -1073,7 +1102,7 @@ final class CliApplication
                     'type'          => $exception instanceof ConflictException ? 'conflict-error' : 'error',
                     'generatedAt'   => (new DateTimeImmutable())->format('Y-m-d\TH:i:sP'),
                     'exception'     => (new \ReflectionClass($exception))->getShortName(),
-                    'message'       => $this->sanitizeForOutput($exception->getMessage()),
+                    'message'       => $message,
                 ],
                 $this->exceptionContext($exception),
             ), $output->compact);
@@ -1081,7 +1110,7 @@ final class CliApplication
             return $exitCode;
         }
 
-        fwrite(STDERR, 'ERROR: ' . $this->sanitizeForOutput($exception->getMessage()) . "\n");
+        fwrite(STDERR, 'ERROR: ' . $message . "\n");
 
         return $exitCode;
     }
@@ -1105,9 +1134,7 @@ final class CliApplication
 
     private function sanitizeForOutput(string $message): string
     {
-        $sanitized = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F]/', '', $message);
-
-        return $sanitized ?? $message;
+        return ExternalIssueContextRenderer::printable($message);
     }
 
     private function printHelp(): void

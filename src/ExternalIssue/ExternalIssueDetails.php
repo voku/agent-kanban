@@ -13,10 +13,7 @@ use voku\AgentKanban\Exception\IoException;
  */
 final class ExternalIssueDetails
 {
-    /** @var array<string, string> card id => message for attachments that could not be copied */
-    private array $failures = [];
-
-    /** @param string|null $directory an existing directory outside version control */
+    /** @param string|null $directory a directory outside version control; it must exist before anything is stored */
     public function __construct(
         private readonly ExternalIssueContextProvider $provider,
         private readonly ?string $directory = null,
@@ -28,34 +25,36 @@ final class ExternalIssueDetails
         return $this->provider->issueContext($key);
     }
 
-    /**
-     * The local path of each attachment that has, or with `$store` gets, a copy.
-     *
-     * @return array<string, string> attachment id => path
-     */
-    public function localCopies(string $cardId, ExternalIssueContext $issue, bool $store): array
+    /** With `$store` the text and missing attachments are copied first; otherwise only existing copies are listed. */
+    public function localCopies(string $cardId, ExternalIssueContext $issue, bool $store): ExternalIssueLocalCopies
     {
         if ($this->directory === null) {
-            return [];
+            return new ExternalIssueLocalCopies();
         }
         if ($store) {
             $this->writeText($cardId, $issue);
         }
 
         $paths = [];
+        $missing = 0;
+        $failures = [];
         foreach ($issue->attachments as $attachment) {
-            if (!$attachment->retrievable || ($attachment->size ?? 0) > ExternalIssueAttachmentFile::MAX_BYTES) {
+            if (!$attachment->retrievable) {
                 continue;
             }
             $path = $this->directory . '/' . $cardId . '/' . $this->fileName($attachment);
             // An attachment id names unchanging content, so an existing copy is current.
-            if ($store && !is_file($path)) {
+            if (!is_file($path)) {
+                ++$missing;
+                if (!$store) {
+                    continue;
+                }
                 try {
                     $file = ExternalIssueAttachmentFile::fetch($this->provider, $issue->key, $attachment);
                     $this->ensureDirectory(dirname($path));
                     $file->writeTo($path);
                 } catch (Throwable $exception) {
-                    $this->failures[$cardId] = ltrim(($this->failures[$cardId] ?? '') . '; ' . $exception->getMessage(), '; ');
+                    $failures[] = $exception->getMessage();
 
                     continue;
                 }
@@ -63,12 +62,7 @@ final class ExternalIssueDetails
             $paths[$attachment->id] = $path;
         }
 
-        return $paths;
-    }
-
-    public function attachmentFailure(string $cardId): ?string
-    {
-        return $this->failures[$cardId] ?? null;
+        return new ExternalIssueLocalCopies($paths, $missing, $failures);
     }
 
     private function writeText(string $cardId, ExternalIssueContext $issue): void

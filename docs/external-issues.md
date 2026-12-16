@@ -152,9 +152,9 @@ agent-kanban external-update --query="..." --apply --import-missing --refresh-br
 
 | Option | Adds |
 | --- | --- |
-| (none) | Lane by `externalStatusToLane`, and status when the card has a bare tracker status. Own status text is kept. |
+| (none) | Lane by `externalStatusToLane`, and status when the card has a bare tracker status. Own status text is kept, and a tracker status without a lane is only noted. |
 | `--refresh-summaries` | Replace a summary that differs. |
-| `--refresh-briefs` | Write the issue's text into a marked block (`<!-- <system>-sync:start -->` … `end`) of the task brief. Text outside the markers is never changed. |
+| `--refresh-briefs` | Write the issue's text into a marked block (`<!-- <system>-sync:start -->` … `end`) of the task brief. Text outside the markers is never changed; missing or repeated markers are refused. |
 | `--import-missing` | Create a card for an active issue without one. The issue key must be a card ID. |
 | `--details-dir=<dir>` | Also keep the full text and the attachments in `<dir>`, readable by the owner only, for agents without tracker access. Must be outside the repository or ignored by Git. Use a relative path: cards name it. |
 

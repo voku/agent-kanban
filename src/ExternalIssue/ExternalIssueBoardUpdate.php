@@ -36,9 +36,13 @@ final readonly class ExternalIssueBoardUpdate
      */
     public function run(CardCollection $cards, array $issues, string $system, ExternalIssueUpdateOptions $options, ?ExternalIssueDetails $details = null): array
     {
-        $cardsByKey = ExternalIssueComparator::cardsByExternalKey($cards, $system);
+        $cardsByKey = [];
         $cardIdsBySummary = [];
         foreach ($cards->all() as $card) {
+            $key = ExternalIssueComparator::externalKey($card, $system);
+            if ($key !== null) {
+                $cardsByKey[$key][] = $card;
+            }
             $cardIdsBySummary[ExternalIssueBrief::normalize($card->summary !== '' ? $card->summary : $card->title)][] = $card->id->toString();
         }
 
@@ -49,10 +53,10 @@ final readonly class ExternalIssueBoardUpdate
                 continue;
             }
             $seen[$issue->key] = true;
-            $card = $cardsByKey[$issue->key] ?? null;
-            if ($card !== null) {
+            foreach ($cardsByKey[$issue->key] ?? [] as $card) {
                 array_push($entries, ...$this->updateCard($card, $issue, $options, $details));
-
+            }
+            if (isset($cardsByKey[$issue->key])) {
                 continue;
             }
 
@@ -60,8 +64,8 @@ final readonly class ExternalIssueBoardUpdate
             array_push($entries, ...$this->importIssue($issue, $system, $options, $details, $sameSummary));
         }
 
-        foreach ($cardsByKey as $key => $card) {
-            if (!isset($seen[$key])) {
+        foreach ($cardsByKey as $key => $keyCards) {
+            foreach (isset($seen[$key]) ? [] : $keyCards as $card) {
                 $entries[] = new ExternalIssueUpdateEntry(ExternalIssueUpdateState::Noted, (string) $key, $card->id->toString(), 'card', reason: 'not returned by the active query; this does not prove that the issue is closed');
             }
         }
@@ -94,38 +98,43 @@ final readonly class ExternalIssueBoardUpdate
         }
 
         $id = $cardId->toString();
-        $entries = [];
+        $copies = null;
         try {
             $context = $details->read($issue->key);
+            $create = function (bool $store) use ($cardId, $lane, $issue, $summary, $context, $details, $id, &$copies): void {
+                $copies = $details->localCopies($id, $context, $store);
+                $this->mutations->create(
+                    $cardId,
+                    Lane::fromString($lane),
+                    CardStatus::fromString(ExternalIssueBrief::singleLine($issue->status)),
+                    $summary,
+                    $summary,
+                    dryRun: !$store,
+                    taskBrief: $this->brief->merge(null, $context, $copies->paths),
+                    nextAction: 'Review the imported issue before implementation.',
+                );
+            };
             // Policy is checked before anything is copied, so a refused import leaves no files behind.
-            $create = fn (bool $store): mixed => $this->mutations->create(
-                $cardId,
-                Lane::fromString($lane),
-                CardStatus::fromString(ExternalIssueBrief::singleLine($issue->status)),
-                $summary,
-                $summary,
-                dryRun: !$store,
-                taskBrief: $this->brief->merge(null, $context, $details->localCopies($id, $context, $store)),
-                nextAction: 'Review the imported issue before implementation.',
-            );
             $create(false);
             if ($options->apply) {
                 $create(true);
             }
-            $entries[] = new ExternalIssueUpdateEntry($this->done($options), $issue->key, $id, 'card', to: $lane . ': ' . $summary, reason: $duplicate);
+            $entry = new ExternalIssueUpdateEntry($this->done($options), $issue->key, $id, 'card', to: $lane . ': ' . $summary, reason: $duplicate);
         } catch (Throwable $exception) {
-            $entries[] = new ExternalIssueUpdateEntry(ExternalIssueUpdateState::Refused, $issue->key, $id, 'card', to: $summary, reason: $exception->getMessage());
+            $entry = new ExternalIssueUpdateEntry(ExternalIssueUpdateState::Refused, $issue->key, $id, 'card', to: $summary, reason: $exception->getMessage());
         }
 
-        return [...$entries, ...$this->attachmentFailures($issue->key, $id, $details)];
+        return [$entry, ...$this->copyEntries($issue->key, $id, $copies, $options)];
     }
 
     /** @return list<ExternalIssueUpdateEntry> */
     private function updateCard(Card $card, ExternalIssueRecord $issue, ExternalIssueUpdateOptions $options, ?ExternalIssueDetails $details): array
     {
         $id = $card->id->toString();
-        $revision = $card->revision;
         $entries = [];
+        $entry = static function (ExternalIssueUpdateState $state, string $field, ?string $from = null, ?string $to = null, ?string $reason = null) use (&$entries, $issue, $id): void {
+            $entries[] = new ExternalIssueUpdateEntry($state, $issue->key, $id, $field, $from, $to, $reason);
+        };
 
         $summary = ExternalIssueBrief::singleLine($issue->summary);
         $localSummary = $card->summary !== '' ? $card->summary : $card->title;
@@ -134,90 +143,105 @@ final readonly class ExternalIssueBoardUpdate
             if ($options->refreshSummaries && $summary !== '') {
                 $newSummary = $summary;
             } else {
-                $entries[] = new ExternalIssueUpdateEntry(ExternalIssueUpdateState::Noted, $issue->key, $id, 'summary', $localSummary, $summary);
+                $entry(ExternalIssueUpdateState::Noted, 'summary', $localSummary, $summary);
             }
         }
 
         $newBrief = null;
         if ($options->refreshBriefs && $details !== null) {
+            $copies = null;
             try {
                 $context = $details->read($issue->key);
                 if (!$context->isComplete()) {
                     throw new RuntimeException('the issue could only be read partly, so the current block is kept: ' . implode('; ', $context->gaps));
                 }
-                $brief = $this->brief->merge($card, $context, $details->localCopies($id, $context, $options->apply));
+                // Broken markers are refused before anything is copied.
+                $this->brief->merge($card, $context);
+                $copies = $details->localCopies($id, $context, $options->apply);
+                $brief = $this->brief->merge($card, $context, $copies->paths);
                 $newBrief = $brief === $card->taskBrief ? null : $brief;
             } catch (Throwable $exception) {
                 // The lane and status below do not depend on the issue text.
-                $entries[] = new ExternalIssueUpdateEntry(ExternalIssueUpdateState::Refused, $issue->key, $id, 'taskBrief', reason: $exception->getMessage());
+                $entry(ExternalIssueUpdateState::Refused, 'taskBrief', reason: $exception->getMessage());
             }
-            array_push($entries, ...$this->attachmentFailures($issue->key, $id, $details));
-        }
-
-        if ($newSummary !== null || $newBrief !== null) {
-            try {
-                $result = $this->mutations->update($card->id, summary: $newSummary, taskBrief: $newBrief, expectedRevision: $revision, dryRun: !$options->apply);
-                $revision = $options->apply ? $result->newRevision : $revision;
-                $state = $this->done($options);
-                $reason = null;
-            } catch (Throwable $exception) {
-                $state = ExternalIssueUpdateState::Refused;
-                $reason = $exception->getMessage();
-            }
-            if ($newSummary !== null) {
-                $entries[] = new ExternalIssueUpdateEntry($state, $issue->key, $id, 'summary', $localSummary, $newSummary, $reason);
-            }
-            if ($newBrief !== null) {
-                $entries[] = new ExternalIssueUpdateEntry($state, $issue->key, $id, 'taskBrief', reason: $reason);
-            }
-            if ($state === ExternalIssueUpdateState::Refused) {
-                return $entries;
-            }
+            array_push($entries, ...$this->copyEntries($issue->key, $id, $copies, $options));
         }
 
         $status = ExternalIssueBrief::singleLine($issue->status);
         $localStatus = $card->status->toString();
-        $newStatus = $localStatus === $status ? null : $status;
-        if ($newStatus !== null && !$this->isTrackerStatus($localStatus)) {
-            $entries[] = new ExternalIssueUpdateEntry(ExternalIssueUpdateState::Noted, $issue->key, $id, 'status', $localStatus, $status, 'the card has its own status text, which is kept');
-            $newStatus = null;
+        $newStatus = null;
+        if ($localStatus !== $status) {
+            $keptBecause = match (true) {
+                !$this->isTrackerStatus($status)                                => 'the board configures no lane for this tracker status',
+                $localStatus !== '' && !$this->isTrackerStatus($localStatus) => 'the card has its own status text, which is kept',
+                default                                                         => null,
+            };
+            if ($keptBecause === null) {
+                $newStatus = $status;
+            } else {
+                $entry(ExternalIssueUpdateState::Noted, 'status', $localStatus, $status, $keptBecause);
+            }
         }
         $lane = $this->laneFor($issue->status);
         $localLane = $card->lane->toString();
         $newLane = $lane === $localLane ? null : $lane;
-        if ($newStatus === null && $newLane === null) {
-            return $entries;
-        }
 
-        try {
-            $cardStatus = $newStatus === null ? null : CardStatus::fromString($newStatus);
-            if ($newLane !== null) {
-                $this->mutations->move($card->id, Lane::fromString($newLane), $options->actor, $revision, !$options->apply, $cardStatus);
-            } else {
-                $this->mutations->update($card->id, status: $cardStatus, expectedRevision: $revision, dryRun: !$options->apply);
-            }
-            $state = $this->done($options);
-            $reason = null;
-        } catch (Throwable $exception) {
-            $state = ExternalIssueUpdateState::Refused;
-            $reason = $exception->getMessage();
+        // One write for everything, so the preview checks exactly what an apply writes. When policy refuses the lane or
+        // status, the text is still worth having on its own.
+        $refusal = $this->write($card, $options, $newLane, $newStatus, $newSummary, $newBrief);
+        $positionState = $refusal === null ? $this->done($options) : ExternalIssueUpdateState::Refused;
+        $textRefusal = $refusal;
+        if ($refusal !== null && ($newLane !== null || $newStatus !== null)) {
+            $textRefusal = $this->write($card, $options, null, null, $newSummary, $newBrief);
+        }
+        $textState = $textRefusal === null ? $this->done($options) : ExternalIssueUpdateState::Refused;
+
+        if ($newSummary !== null) {
+            $entry($textState, 'summary', $localSummary, $newSummary, $textRefusal);
+        }
+        if ($newBrief !== null) {
+            $entry($textState, 'taskBrief', reason: $textRefusal);
         }
         if ($newStatus !== null) {
-            $entries[] = new ExternalIssueUpdateEntry($state, $issue->key, $id, 'status', $localStatus, $newStatus, $reason);
+            $entry($positionState, 'status', $localStatus, $newStatus, $refusal);
         }
         if ($newLane !== null) {
-            $entries[] = new ExternalIssueUpdateEntry($state, $issue->key, $id, 'lane', $localLane, $newLane, $reason);
+            $entry($positionState, 'lane', $localLane, $newLane, $refusal);
         }
 
         return $entries;
     }
 
-    /** @return list<ExternalIssueUpdateEntry> */
-    private function attachmentFailures(string $key, string $cardId, ExternalIssueDetails $details): array
+    /** @return string|null why the change was refused; null when it was made, or with a preview would be */
+    private function write(Card $card, ExternalIssueUpdateOptions $options, ?string $lane, ?string $status, ?string $summary, ?string $taskBrief): ?string
     {
-        $failure = $details->attachmentFailure($cardId);
+        try {
+            $cardStatus = $status === null ? null : CardStatus::fromString($status);
+            if ($lane !== null) {
+                $this->mutations->move($card->id, Lane::fromString($lane), $options->actor, $card->revision, !$options->apply, $cardStatus, $summary, $taskBrief);
+            } elseif ($cardStatus !== null || $summary !== null || $taskBrief !== null) {
+                $this->mutations->update($card->id, status: $cardStatus, summary: $summary, taskBrief: $taskBrief, expectedRevision: $card->revision, dryRun: !$options->apply);
+            }
 
-        return $failure === null ? [] : [new ExternalIssueUpdateEntry(ExternalIssueUpdateState::Noted, $key, $cardId, 'attachments', reason: $failure)];
+            return null;
+        } catch (Throwable $exception) {
+            return $exception->getMessage();
+        }
+    }
+
+    /** @return list<ExternalIssueUpdateEntry> */
+    private function copyEntries(string $key, string $cardId, ?ExternalIssueLocalCopies $copies, ExternalIssueUpdateOptions $options): array
+    {
+        $entries = [];
+        $copied = $copies === null ? 0 : $copies->missing - count($copies->failures);
+        if ($copied > 0) {
+            $entries[] = new ExternalIssueUpdateEntry($this->done($options), $key, $cardId, 'attachments', to: $copied . ' local copies');
+        }
+        if ($copies !== null && $copies->failures !== []) {
+            $entries[] = new ExternalIssueUpdateEntry(ExternalIssueUpdateState::Noted, $key, $cardId, 'attachments', reason: 'not copied: ' . implode('; ', $copies->failures));
+        }
+
+        return $entries;
     }
 
     private function done(ExternalIssueUpdateOptions $options): ExternalIssueUpdateState
@@ -235,6 +259,6 @@ final readonly class ExternalIssueBoardUpdate
     {
         $map = $this->config->externalStatusToLane === [] ? $this->config->statusToLane : $this->config->externalStatusToLane;
 
-        return $status === '' || in_array(mb_strtolower($status), array_map(mb_strtolower(...), array_merge(...array_values($map))), true);
+        return in_array(mb_strtolower($status), array_map(mb_strtolower(...), array_merge(...array_values($map))), true);
     }
 }
