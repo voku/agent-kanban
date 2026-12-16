@@ -18,10 +18,11 @@ final class ArgvParser
         'summary', 'priority', 'wave', 'brief', 'handoff', 'next', 'validation',
         'to', 'actor', 'by', 'expires', 'move-to-doing', 'provider-class', 'query',
         'fields', 'compact', 'board', 'generate-id', 'disposition',
+        'full', 'comment', 'attachment', 'output',
     ];
 
     /** @var list<string> */
-    private const array BOOLEAN_OPTIONS = ['dry-run', 'move-to-doing', 'compact', 'generate-id'];
+    private const array BOOLEAN_OPTIONS = ['dry-run', 'move-to-doing', 'compact', 'generate-id', 'full'];
 
     /**
      * @param list<string> $tokens

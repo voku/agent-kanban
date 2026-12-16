@@ -20,6 +20,7 @@ class itself contains no board logic.
 | `next-pull` | Cards with a configured pull priority `> 0`, ranked ascending. |
 | `lane <LANE>` | Cards in one lane. |
 | `card show <ID>` | Show one card. |
+| `card context <ID> [--provider-class=<FQCN>] [--full \| --comment=<id> \| --attachment=<id> --output=<new file>]` | Read the external issue the card points at, on demand: a bounded summary by default, the whole text, one comment, or one attachment into a new file only its owner can read. Writes nothing to the board (see `docs/external-issues.md`). |
 | `card create [<ID>\|--generate-id] --title=... [--lane=] [--status=] [--summary=] [--next=] [--validation=] [--brief=]` | Create a new card (defaults: lane `BACKLOG`, empty status, next action, validation, and task brief). Use `--brief` when creating directly into a lane that requires `taskBrief`. Omitting `<ID>` generates a collision-resistant ID by default. `--generate-id` explicitly requests that same behavior and cannot be combined with `<ID>`. Generated IDs use a truncated numeric hash of the Git branch (20 bits) plus a random suffix (43 bits), or the existing random-only 63-bit fallback outside a named Git branch (see `docs/card-format.md`, "Choosing a card ID"). The created ID is in the command output. |
 | `card update <ID> [--title=] [--status=] [--domain=] [--assignee=] [--summary=] [--next=] [--validation=] [--priority=] [--wave=] [--brief=] [--handoff=]` | Update only the fields you pass. |
 | `card move <ID> --to=<LANE> [--actor=]` | Move a card; validated against `BoardConfig::$transitions`. `--actor` records who moved it as `- **Moved by:** …` (one non-empty line of at most 200 characters) and the lane it left as `- **Moved from:** …`; a move without `--actor` removes both, so they never describe an earlier move. `card claim --move-to-doing` records the claimant the same way. The board stores the name and judges nothing. |
@@ -140,7 +141,7 @@ trace.
 | `3` | Conflict: stale `--expected-revision`, or a claim held by someone else. |
 | `4` | `verify` found at least one error-level violation. |
 | `5` | Configuration error (e.g. project prefix could not be resolved, missing `archiveDirectory`). |
-| `6` | An `ExternalIssueProvider` threw while fetching remote issues. |
+| `6` | An external issue provider failed, or an attachment was refused (not accessible, too large, unsupported type). |
 
 `help`, `--help`, and `-h` always exit `0`. Data output always goes to
 STDOUT; errors and the `verify` pass/fail line go to STDERR. Warnings

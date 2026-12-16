@@ -19,7 +19,10 @@ use voku\AgentKanban\Exception\ConflictException;
 use voku\AgentKanban\Exception\ExternalProviderException;
 use voku\AgentKanban\Exception\NotFoundException;
 use voku\AgentKanban\Exception\ValidationException;
+use voku\AgentKanban\ExternalIssue\ExternalIssueAttachmentFile;
 use voku\AgentKanban\ExternalIssue\ExternalIssueComparator;
+use voku\AgentKanban\ExternalIssue\ExternalIssueContextProvider;
+use voku\AgentKanban\ExternalIssue\ExternalIssueContextRenderer;
 use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
 use voku\AgentKanban\Mutation\CardMutationService;
 use voku\AgentKanban\Mutation\MutationResult;
@@ -74,6 +77,7 @@ final class CliApplication
     /** @var array<string, list<string>> */
     private const array CARD_SUBCOMMAND_OPTIONS = [
         'show'    => ['fields'],
+        'context' => ['provider-class', 'full', 'comment', 'attachment', 'output'],
         'create'  => ['title', 'lane', 'status', 'summary', 'next', 'validation', 'brief', 'dry-run', 'generate-id'],
         'update'  => [
             'title', 'status', 'domain', 'assignee', 'summary', 'next', 'validation',
@@ -86,9 +90,15 @@ final class CliApplication
         'restore' => ['dry-run', 'expected-revision', 'by'],
     ];
 
+    /**
+     * @param array<string, string> $providerClasses external system name (as in `External issue: <system>:<key>`) =>
+     *                                               provider class the embedding host ships; `--provider-class`
+     *                                               overrides it. This package itself ships none.
+     */
     public function __construct(
         private readonly string $defaultRootPath,
         private readonly BoardContextFactory $contextFactory = new BoardContextFactory(),
+        private readonly array $providerClasses = [],
     ) {
     }
 
@@ -338,6 +348,19 @@ final class CliApplication
      */
     private function gitBranchName(string $rootPath): ?string
     {
+        [$exitCode, $stdout] = $this->runGit($rootPath, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
+        $branch = trim($stdout);
+
+        return $exitCode !== 0 || $branch === '' ? null : $branch;
+    }
+
+    /**
+     * @param list<string> $arguments
+     *
+     * @return array{int, string} exit code (-1 when Git could not be started) and STDOUT
+     */
+    private function runGit(string $directory, array $arguments): array
+    {
         $environment = getenv();
 
         // Git hooks and automation may export another repository's location.
@@ -356,29 +379,23 @@ final class CliApplication
 
         $pipes = [];
         $process = @proc_open(
-            ['git', '-C', $rootPath, 'symbolic-ref', '--quiet', '--short', 'HEAD'],
+            ['git', '-C', $directory, ...$arguments],
             [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
             $pipes,
             env_vars: $environment,
         );
 
         if (!is_resource($process)) {
-            return null;
+            return [-1, ''];
         }
 
         fclose($pipes[0]);
-        $branch = stream_get_contents($pipes[1]);
+        $stdout = (string) stream_get_contents($pipes[1]);
         fclose($pipes[1]);
         stream_get_contents($pipes[2]);
         fclose($pipes[2]);
 
-        if (proc_close($process) !== 0 || $branch === false) {
-            return null;
-        }
-
-        $branch = trim($branch);
-
-        return $branch === '' ? null : $branch;
+        return [proc_close($process), $stdout];
     }
 
     /**
@@ -408,7 +425,7 @@ final class CliApplication
         }
 
         if ($subcommand === '' || $cardIdValue === '') {
-            fwrite(STDERR, "Usage: agent-kanban card <show|create|update|move|claim|release|archive|restore> <ID> [options]\n");
+            fwrite(STDERR, "Usage: agent-kanban card <show|context|create|update|move|claim|release|archive|restore> <ID> [options]\n");
 
             return self::EXIT_USAGE_ERROR;
         }
@@ -424,6 +441,7 @@ final class CliApplication
 
         return match ($subcommand) {
             'show'    => $this->cardShow($context, $id, $output),
+            'context' => $this->cardContext($context, $id, $parsed, $output),
             'create'  => $this->cardCreate($context, $id, $parsed, $dryRun, $output),
             'update'  => $this->cardUpdate($context, $id, $parsed, $expectedRevision, $dryRun, $output),
             'move'    => $this->cardMove($context, $id, $parsed, $expectedRevision, $dryRun, $output),
@@ -449,6 +467,154 @@ final class CliApplication
         echo (new BoardRenderer())->renderCard($card) . "\n";
 
         return self::EXIT_OK;
+    }
+
+    /**
+     * Reads the external issue a card points at, on demand and read-only: nothing is written to the board.
+     *
+     * @param ParsedArgs $parsed
+     */
+    private function cardContext(BoardContext $context, CardId $id, array $parsed, OutputOptions $output): int
+    {
+        $full = ArgvParser::boolOption($parsed, 'full');
+        $commentId = ArgvParser::stringOption($parsed, 'comment');
+        $attachmentId = ArgvParser::stringOption($parsed, 'attachment');
+        $outputPath = ArgvParser::stringOption($parsed, 'output');
+        if (($full ? 1 : 0) + ($commentId !== null ? 1 : 0) + ($attachmentId !== null ? 1 : 0) > 1) {
+            throw new ValidationException('Use only one of --full, --comment and --attachment.', cardId: $id->toString());
+        }
+        if (($attachmentId === null) !== ($outputPath === null)) {
+            throw new ValidationException('--attachment=<id> and --output=<new file> belong together.', field: 'output', cardId: $id->toString());
+        }
+        if ($outputPath !== null) {
+            $this->assertOutsideBoard($context, $outputPath);
+        }
+
+        $card = $context->repository->load($id);
+        $reference = $card->externalIssue;
+        $providerClass = $this->providerClass($parsed, $reference->system ?? $context->config->externalIssueSystem, 'card context');
+        if (!is_subclass_of($providerClass, ExternalIssueContextProvider::class)) {
+            throw new ConfigurationException(sprintf('Class "%s" does not implement ExternalIssueContextProvider.', $providerClass));
+        }
+        $provider = $this->callProvider($providerClass, static fn (): ExternalIssueContextProvider => new $providerClass());
+        $system = $provider->systemName();
+        if ($reference !== null && $reference->system !== $system) {
+            throw new ConfigurationException(sprintf('Card %s points at "%s", but the provider reads "%s".', $id, $reference->toString(), $system));
+        }
+
+        $issue = $this->callProvider($system, static fn () => $provider->issueContext($reference->key ?? $id->toString()));
+        $renderer = new ExternalIssueContextRenderer();
+
+        if ($attachmentId !== null && $outputPath !== null) {
+            $attachment = $issue->attachment($attachmentId)
+                ?? throw new NotFoundException(sprintf('Issue %s has no attachment "%s".', $issue->key, $attachmentId), cardId: $id->toString());
+            $file = $this->callProvider($system, static fn () => ExternalIssueAttachmentFile::fetch($provider, $issue->key, $attachment));
+            $file->writeTo($outputPath);
+            if ($output->isJson()) {
+                echo $this->contextEnvelope('external-issue-attachment', [
+                    'card'     => $id->toString(),
+                    'id'       => $attachment->id,
+                    'url'      => $attachment->url,
+                    'mimeType' => $file->mimeType,
+                    'size'     => strlen($file->bytes),
+                    'path'     => $outputPath,
+                ], $output);
+            } else {
+                echo sprintf("%s (%s, %d bytes)\n", $outputPath, $file->mimeType, strlen($file->bytes));
+            }
+
+            return self::EXIT_OK;
+        }
+
+        if ($commentId !== null) {
+            $comment = $issue->comment($commentId)
+                ?? throw new NotFoundException(sprintf('Issue %s has no readable comment "%s".', $issue->key, $commentId), cardId: $id->toString());
+            echo $output->isJson()
+                ? $this->contextEnvelope('external-issue-comment', [
+                    'card'    => $id->toString(),
+                    'trust'   => ExternalIssueContextRenderer::UNTRUSTED_NOTICE,
+                    'comment' => $renderer->commentToArray($comment),
+                ], $output)
+                : ExternalIssueContextRenderer::UNTRUSTED_NOTICE . "\n" . $renderer->renderComment($comment) . "\n";
+
+            return self::EXIT_OK;
+        }
+
+        echo $output->isJson()
+            ? $this->contextEnvelope('external-issue-context', ['card' => $id->toString(), 'issue' => $renderer->toArray($issue, $full)], $output)
+            : $renderer->renderText($issue, $full);
+
+        return self::EXIT_OK;
+    }
+
+    /** @param array<string, mixed> $data */
+    private function contextEnvelope(string $type, array $data, OutputOptions $output): string
+    {
+        return (new JsonBoardRenderer())->encode([
+            'schemaVersion' => JsonBoardRenderer::SCHEMA_VERSION,
+            'type'          => $type,
+            'generatedAt'   => (new DateTimeImmutable())->format('Y-m-d\TH:i:sP'),
+            ...$data,
+        ], $output->compact);
+    }
+
+    /** A file from the tracker may be less public than the board: never next to the cards, never where Git would add it. */
+    private function assertOutsideBoard(BoardContext $context, string $outputPath): void
+    {
+        $directory = realpath(dirname($outputPath));
+        if ($directory === false) {
+            throw new ValidationException(sprintf('Output directory does not exist: %s', dirname($outputPath)), field: 'output');
+        }
+        foreach ([$context->config->cardDirectory, $context->config->legacyCardDirectory, $context->config->archiveDirectory] as $boardDirectory) {
+            $boardPath = $boardDirectory === null ? false : realpath($context->rootPath . '/' . $boardDirectory);
+            if ($boardPath !== false && str_starts_with($directory . '/', $boardPath . '/')) {
+                throw new ValidationException('The output must not be inside the board\'s card or archive directory.', field: 'output');
+            }
+        }
+        // Exit 1 means: inside a work tree and not ignored. Outside a repository Git fails with 128.
+        if ($this->runGit($directory, ['check-ignore', '--quiet', '--', $directory . '/' . basename($outputPath)])[0] === 1) {
+            throw new ValidationException('The output must be outside the repository or ignored by Git.', field: 'output');
+        }
+    }
+
+    /**
+     * @param ParsedArgs $parsed
+     *
+     * @return class-string
+     */
+    private function providerClass(array $parsed, ?string $system, string $command): string
+    {
+        $providerClass = ArgvParser::stringOption($parsed, 'provider-class') ?? ($system === null ? null : $this->providerClasses[$system] ?? null);
+        if ($providerClass === null) {
+            throw new ConfigurationException(sprintf(
+                '%s requires --provider-class=<Fully\\Qualified\\ClassName>%s.',
+                $command,
+                $system === null ? '' : sprintf('; no provider is built in for "%s"', $system),
+            ));
+        }
+        if (!class_exists($providerClass)) {
+            throw new ConfigurationException(sprintf('Class "%s" does not exist or is not autoloadable.', $providerClass));
+        }
+
+        return $providerClass;
+    }
+
+    /**
+     * @template T
+     *
+     * @param callable(): T $call
+     *
+     * @return T
+     */
+    private function callProvider(string $providerName, callable $call): mixed
+    {
+        try {
+            return $call();
+        } catch (AgentKanbanException $exception) {
+            throw $exception;
+        } catch (Throwable $exception) {
+            throw new ExternalProviderException($exception->getMessage(), $providerName);
+        }
     }
 
     /**
@@ -594,15 +760,7 @@ final class CliApplication
      */
     private function cmdExternalSync(BoardContext $context, array $parsed, OutputOptions $output): int
     {
-        $providerClass = ArgvParser::stringOption($parsed, 'provider-class');
-        if ($providerClass === null) {
-            throw new ConfigurationException('external-sync requires --provider-class=<Fully\\Qualified\\ClassName> implementing ExternalIssueProvider.');
-        }
-
-        if (!class_exists($providerClass)) {
-            throw new ConfigurationException(sprintf('Class "%s" does not exist or is not autoloadable.', $providerClass));
-        }
-
+        $providerClass = $this->providerClass($parsed, $context->config->externalIssueSystem, 'external-sync');
         if (!is_subclass_of($providerClass, ExternalIssueProvider::class)) {
             throw new ConfigurationException(sprintf('Class "%s" does not implement ExternalIssueProvider.', $providerClass));
         }
@@ -890,6 +1048,8 @@ final class CliApplication
               next-pull                           Cards with a configured pull priority, ranked.
               lane <LANE>                         Cards in one lane.
               card show <ID>                      Show one card.
+              card context <ID> [--provider-class=<FQCN>] [--full | --comment=<id> | --attachment=<id> --output=<new file>]
+                                                  Read the external issue the card points at; writes nothing to the board.
               card create [<ID>|--generate-id] --title=... [--lane=] [--status=] [--summary=] [--next=] [--validation=] [--brief=]
               card update <ID> [--title=] [--status=] [--domain=] [--assignee=] [--summary=]
                                                    [--next=] [--validation=] [--priority=] [--wave=]

@@ -9,7 +9,8 @@
   lanes, statuses, WIP limits, required fields, transitions. Nothing
   project-specific is hard-coded into the engine.
 - Optional, credential-free comparison against an external tracker such as
-  Jira ([`external-issues.md`](external-issues.md)). You bring the
+  Jira, and on-demand reading of the issue a card points at
+  ([`external-issues.md`](external-issues.md)). You bring the
   adapter; this package ships no network code.
 - A stable foundation for a UI, `voku/agent-loop`, or your own tooling, all
   consuming the same typed contracts

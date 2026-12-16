@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+### Added
+
+- `card context <ID>` reads the external issue a card points at, on demand and read-only: description, comments in source order and attachment references, with author, times and URL. The default is a bounded summary; `--full`, `--comment=<id>` and `--attachment=<id> --output=<new file>` show the rest. Gaps are named instead of implied away, tracker text is marked as untrusted and quoted, and an attachment is checked for size and type and written with mode `0600`, never where Git would add it. The host supplies the adapter through the new optional interface `ExternalIssueContextProvider`; this package still has no network code and no credentials (#89).
+- `CliApplication` accepts `providerClasses` (system name => provider class) from an embedding host, so `--provider-class` can be omitted for `card context` and `external-sync`.
+
 ## 0.5.6 - 2026-12-14
 
 ### Fixed
