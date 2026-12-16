@@ -122,6 +122,7 @@ final readonly class ExternalIssueBoardUpdate
             $entry = new ExternalIssueUpdateEntry($this->done($options), $issue->key, $id, 'card', to: $lane . ': ' . $summary, reason: $duplicate);
         } catch (Throwable $exception) {
             $entry = new ExternalIssueUpdateEntry(ExternalIssueUpdateState::Refused, $issue->key, $id, 'card', to: $summary, reason: $exception->getMessage());
+            $copies = null;
         }
 
         return [$entry, ...$this->copyEntries($issue->key, $id, $copies, $options)];

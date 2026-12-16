@@ -67,10 +67,10 @@ final class ExternalIssueBrief
     private static function redact(string $text): string
     {
         $value = '[^\s)\]&"\'<>]';
-        $text = preg_replace('/([?&#](?:amp;)?(?:[a-z_-]*(?:token|password|secret|signature|key)|jwt|auth)=)' . $value . '+/i', '$1[redacted]', $text) ?? '';
+        $text = preg_replace('/([?&#;](?:[\w.-]*(?:token|password|secret|signature|(?:api|access|private|auth)[_-]?key)|jwt|auth|key)=)' . $value . '+/i', '$1[redacted]', $text) ?? '';
 
         // Any long opaque parameter value may be a capability URL.
-        return preg_replace('/([?&#][\w.;-]+=)' . $value . '{24,}/', '$1[redacted]', $text) ?? '';
+        return preg_replace('/([?&#;][\w.-]+=)' . $value . '{24,}/', '$1[redacted]', $text) ?? '';
     }
 
     /** @param array<string, string> $localPaths */
@@ -81,7 +81,7 @@ final class ExternalIssueBrief
             '### ' . $issue->system . ' ' . self::singleLine($issue->key) . $updated,
             '_Generated from the external issue; the next update overwrites changes in this block. ' . ExternalIssueContextRenderer::UNTRUSTED_NOTICE . '_',
             '',
-            'Link: ' . self::singleLine($issue->url),
+            'Link: ' . trim(preg_replace('/\s+/u', ' ', ExternalIssueContextRenderer::printable($issue->url)) ?? ''),
         ];
         foreach ($issue->gaps as $gap) {
             $lines[] = 'Missing: ' . self::singleLine($gap);

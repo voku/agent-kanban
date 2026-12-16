@@ -94,6 +94,12 @@ final class ExternalIssueDetails
     /** The attachment id keeps two files of the same name apart. */
     private function fileName(ExternalIssueAttachment $attachment): string
     {
-        return ltrim(preg_replace('/[^A-Za-z0-9._-]+/', '_', $attachment->id . '-' . basename($attachment->filename)) ?? '', '.');
+        $clean = static fn (string $name): string => preg_replace('/[^A-Za-z0-9._-]+/', '_', $name) ?? '';
+        $id = $clean($attachment->id);
+        if ($id !== $attachment->id) {
+            $id .= '-' . substr(sha1($attachment->id), 0, 12);
+        }
+
+        return ltrim($id . '-' . $clean(basename($attachment->filename)), '.');
     }
 }

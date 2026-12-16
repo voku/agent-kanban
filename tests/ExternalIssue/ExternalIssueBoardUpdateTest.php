@@ -262,9 +262,21 @@ final class ExternalIssueBoardUpdateTest extends TestCase
     public function testLinkSecretsAreRemovedFromEveryCopiedText(): void
     {
         $issue = new ExternalIssueRecord('ABC-2', 'See https://x.example/?token=SECRET2', 'Backlog', null);
-        $this->update([$issue], new ExternalIssueUpdateOptions(apply: true, importMissing: true), $this->details('https://x.example/?a=1&amp;token=SECRET1'));
+        $this->update([$issue], new ExternalIssueUpdateOptions(apply: true, importMissing: true), $this->details('https://x.example/?a=1&amp;token=SECRET1&#38;oauth2_token=SECRET3&sort_key=name'));
 
         self::assertStringNotContainsString('SECRET', $this->file('ABC-2'));
+        self::assertStringContainsString('sort_key=name', $this->file('ABC-2'));
+    }
+
+    public function testARefusedImportReportsNoCopies(): void
+    {
+        $this->useConfig(new BoardConfig('ABC', statusToLane: ['BACKLOG' => ['Other']], externalStatusToLane: ['BACKLOG' => ['Backlog']]));
+
+        self::assertSame(
+            ['refused ABC-2 card Summary of ABC-2'],
+            $this->update([$this->issue('ABC-2', 'Backlog')], new ExternalIssueUpdateOptions(apply: true, importMissing: true), $this->details()),
+        );
+        self::assertSame([], glob($this->root . '/details/*'));
     }
 
     public function testADescriptionThatWasExtendedIsShownAgain(): void
