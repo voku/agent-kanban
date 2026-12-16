@@ -83,6 +83,10 @@ final class CardContextTest extends TestCase
         self::assertFalse($issue['complete']);
         self::assertIsArray($issue['body']);
         self::assertTrue($issue['body']['truncated']);
+
+        [$exit, $json] = $this->runInProcess(['card', 'context', 'ABC-1', '--comment=12', '--format=json']);
+        self::assertSame(0, $exit);
+        self::assertStringContainsString('broken ? byte', $json);
     }
 
     public function testAnAttachmentIsWrittenToANewPrivateFileOnly(): void
