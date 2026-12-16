@@ -181,7 +181,8 @@ embeds `CliApplication` can pass `persistencePolicy:`, an implementation of:
 ```php
 interface ExternalIssuePersistencePolicy
 {
-    // An attachment file (card context --output), or the directory of one card's --details-dir copies.
+    // An attachment file (card context --output), or <details-dir>/<card> for one card's --details-dir
+    // copies: its attachments below that path, its text in <details-dir>/<card>.json.
     public function localCopyRefusal(string $system, string $key, string $path): ?string;
 
     // Issue text in the card files of the board at $boardRoot:

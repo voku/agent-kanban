@@ -14,8 +14,8 @@ interface ExternalIssuePersistencePolicy
 {
     /**
      * May a file from the tracker be written at `$path`? Asked for an attachment from `card context --output`, with
-     * the file's path, and for the private copies of `external-update --details-dir`, with the directory this card's
-     * copies go into. `$path` is absolute, with existing directories resolved. A details copy is asked only after
+     * the file's path, and for the private copies of `external-update --details-dir`, with `<details-dir>/<card>`:
+     * the card's attachments go below it and its text to `<details-dir>/<card>.json`. `$path` is absolute, with existing directories resolved. A details copy is asked only after
      * {@see trackedCopyRefusal()} allowed the card text, because the card names its copies. Return null to allow, or
      * the reason shown when not.
      */

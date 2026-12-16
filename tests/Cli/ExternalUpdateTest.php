@@ -91,13 +91,24 @@ final class ExternalUpdateTest extends TestCase
         $before = file_get_contents($this->card());
         $policy = new RecordingPersistencePolicy(trackedRefusal: 'not a tracked source');
 
-        [$exit, $stdout] = $this->runCli(['--query=Planned', '--apply', '--refresh-briefs', '--provider-class=' . UpdatingContextIssueProvider::class], $policy);
+        // The command works on the board --root names, not on the host's default board.
+        $board = $this->root . '/other';
+        mkdir($board);
+        rename($this->root . '/todo', $board . '/todo');
+        $application = new CliApplication($this->root, providerClasses: ['demo' => UpdatingIssueProvider::class], persistencePolicy: $policy);
+        ob_start();
+        try {
+            $exit = $application->run(['agent-kanban', 'external-update', '--root=' . $board, '--query=Planned', '--apply', '--refresh-briefs', '--provider-class=' . UpdatingContextIssueProvider::class]);
+        } finally {
+            $stdout = (string) ob_get_clean();
+        }
 
         self::assertSame(CliApplication::EXIT_CONFLICT, $exit);
         self::assertStringContainsString('[refused] ABC-1 taskBrief (not a tracked source)', $stdout);
-        self::assertSame(['tracked demo:ABC-1 ' . realpath($this->root)], $policy->asked);
-        self::assertStringContainsString("## Agent Task Brief\nBrief\n", (string) file_get_contents($this->card()));
-        self::assertNotSame($before, file_get_contents($this->card()));
+        self::assertSame(['tracked demo:ABC-1 ' . realpath($board)], $policy->asked);
+        $card = (string) file_get_contents($board . '/todo/cards/ABC-1.md');
+        self::assertStringContainsString("## Agent Task Brief\nBrief\n", $card);
+        self::assertNotSame($before, $card);
     }
 
     /**
