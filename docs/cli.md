@@ -29,6 +29,7 @@ class itself contains no board logic.
 | `card archive <ID> [--disposition=completed\|dropped] [--by=<name>]` | Move a card into `archiveDirectory` (must be configured). `--disposition` records why it left the board as `- **Archive disposition:** …` in the archived file. `--by` records who archived it as `- **Archived by:** …`; the name must be non-empty, a single line and at most 200 characters, or nothing moves. The board stores the name and does not judge it: a consumer such as agent-loop decides what a named archive means for its own state. `restore` removes both fields. |
 | `card restore <ID> [--by=<name>]` | Move a card back out of the archive; the archive fields are removed. `--by` records who restored it as `- **Restored by:** …` and when as `- **Restored at:** …` (UTC, ISO-8601) on the live card; the name must be one non-empty line of at most 200 characters, or nothing moves. A restore without `--by` removes both; a lane move keeps them; a new archive removes them. The board stores the name and judges nothing: a consumer such as agent-loop decides what a named restore means for its own state. |
 | `external-sync --provider-class=<FQCN> [--query=...]` | Compare local cards against an `ExternalIssueProvider` (see `docs/external-issues.md`). |
+| `external-update [--provider-class=<FQCN>] [--query=...] [--apply] [--import-missing] [--refresh-briefs] [--refresh-summaries] [--details-dir=<dir>] [--actor=<name>]` | Bring cards in line with the tracker's active issues. A preview without `--apply`; exit `3` when a change was refused (see `docs/external-issues.md`). |
 
 ## Render filters
 
@@ -138,7 +139,7 @@ trace.
 | `0` | Success. |
 | `1` | Usage or validation error (bad arguments, disallowed transition, malformed input). |
 | `2` | Requested card (or archived card) not found. |
-| `3` | Conflict: stale `--expected-revision`, or a claim held by someone else. |
+| `3` | Conflict: stale `--expected-revision`, or a claim held by someone else, or `external-update` could not make every change. |
 | `4` | `verify` found at least one error-level violation. |
 | `5` | Configuration error (e.g. project prefix could not be resolved, missing `archiveDirectory`). |
 | `6` | An external issue provider failed, or an attachment was refused (not accessible, too large, unsupported type). |

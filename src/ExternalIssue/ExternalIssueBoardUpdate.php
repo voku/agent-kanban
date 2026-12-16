@@ -1,0 +1,240 @@
+<?php
+
+declare(strict_types=1);
+
+namespace voku\AgentKanban\ExternalIssue;
+
+use RuntimeException;
+use Throwable;
+use voku\AgentKanban\Config\BoardConfig;
+use voku\AgentKanban\Domain\Card;
+use voku\AgentKanban\Domain\CardCollection;
+use voku\AgentKanban\Domain\CardId;
+use voku\AgentKanban\Domain\CardStatus;
+use voku\AgentKanban\Domain\Lane;
+use voku\AgentKanban\Mutation\CardMutationService;
+
+/**
+ * Brings cards in line with the active issues of an external tracker, one way: the tracker is only read. It runs when
+ * a person calls it, previews by default, and writes through {@see CardMutationService}, so board policy and
+ * concurrent edits refuse a change instead of being bypassed. Cards are never deleted, renamed, merged or archived.
+ */
+final readonly class ExternalIssueBoardUpdate
+{
+    public function __construct(
+        private BoardConfig $config,
+        private CardMutationService $mutations,
+        private ExternalIssueBrief $brief = new ExternalIssueBrief(),
+    ) {
+    }
+
+    /**
+     * @param list<ExternalIssueRecord> $issues
+     * @param ExternalIssueDetails|null $details needed to import cards or refresh briefs
+     *
+     * @return list<ExternalIssueUpdateEntry>
+     */
+    public function run(CardCollection $cards, array $issues, string $system, ExternalIssueUpdateOptions $options, ?ExternalIssueDetails $details = null): array
+    {
+        $cardsByKey = ExternalIssueComparator::cardsByExternalKey($cards, $system);
+        $cardIdsBySummary = [];
+        foreach ($cards->all() as $card) {
+            $cardIdsBySummary[ExternalIssueBrief::normalize($card->summary !== '' ? $card->summary : $card->title)][] = $card->id->toString();
+        }
+
+        $entries = [];
+        $seen = [];
+        foreach ($issues as $issue) {
+            if (isset($seen[$issue->key])) {
+                continue;
+            }
+            $seen[$issue->key] = true;
+            $card = $cardsByKey[$issue->key] ?? null;
+            if ($card !== null) {
+                array_push($entries, ...$this->updateCard($card, $issue, $options, $details));
+
+                continue;
+            }
+
+            $sameSummary = $cardIdsBySummary[ExternalIssueBrief::normalize($issue->summary)] ?? [];
+            array_push($entries, ...$this->importIssue($issue, $system, $options, $details, $sameSummary));
+        }
+
+        foreach ($cardsByKey as $key => $card) {
+            if (!isset($seen[$key])) {
+                $entries[] = new ExternalIssueUpdateEntry(ExternalIssueUpdateState::Noted, (string) $key, $card->id->toString(), 'card', reason: 'not returned by the active query; this does not prove that the issue is closed');
+            }
+        }
+
+        return $entries;
+    }
+
+    /**
+     * @param list<string> $sameSummary
+     *
+     * @return list<ExternalIssueUpdateEntry>
+     */
+    private function importIssue(ExternalIssueRecord $issue, string $system, ExternalIssueUpdateOptions $options, ?ExternalIssueDetails $details, array $sameSummary): array
+    {
+        $summary = ExternalIssueBrief::singleLine($issue->summary);
+        $duplicate = $sameSummary === [] ? null : 'same summary as ' . implode(', ', $sameSummary);
+        if (!$options->importMissing || $details === null) {
+            return [new ExternalIssueUpdateEntry(ExternalIssueUpdateState::Noted, $issue->key, null, 'card', to: $summary, reason: $duplicate ?? 'no card for this issue')];
+        }
+
+        $cardId = CardId::tryFromString($issue->key);
+        $lane = $this->laneFor($issue->status);
+        $refusal = match (true) {
+            $cardId === null => sprintf('the key is no card ID; create a card with "External issue: %s:%s" instead', $system, $issue->key),
+            $lane === null   => sprintf('no lane is configured for status "%s"', ExternalIssueBrief::singleLine($issue->status)),
+            default          => null,
+        };
+        if ($cardId === null || $lane === null) {
+            return [new ExternalIssueUpdateEntry(ExternalIssueUpdateState::Refused, $issue->key, null, 'card', to: $summary, reason: $refusal)];
+        }
+
+        $id = $cardId->toString();
+        $entries = [];
+        try {
+            $context = $details->read($issue->key);
+            // Policy is checked before anything is copied, so a refused import leaves no files behind.
+            $create = fn (bool $store): mixed => $this->mutations->create(
+                $cardId,
+                Lane::fromString($lane),
+                CardStatus::fromString(ExternalIssueBrief::singleLine($issue->status)),
+                $summary,
+                $summary,
+                dryRun: !$store,
+                taskBrief: $this->brief->merge(null, $context, $details->localCopies($id, $context, $store)),
+                nextAction: 'Review the imported issue before implementation.',
+            );
+            $create(false);
+            if ($options->apply) {
+                $create(true);
+            }
+            $entries[] = new ExternalIssueUpdateEntry($this->done($options), $issue->key, $id, 'card', to: $lane . ': ' . $summary, reason: $duplicate);
+        } catch (Throwable $exception) {
+            $entries[] = new ExternalIssueUpdateEntry(ExternalIssueUpdateState::Refused, $issue->key, $id, 'card', to: $summary, reason: $exception->getMessage());
+        }
+
+        return [...$entries, ...$this->attachmentFailures($issue->key, $id, $details)];
+    }
+
+    /** @return list<ExternalIssueUpdateEntry> */
+    private function updateCard(Card $card, ExternalIssueRecord $issue, ExternalIssueUpdateOptions $options, ?ExternalIssueDetails $details): array
+    {
+        $id = $card->id->toString();
+        $revision = $card->revision;
+        $entries = [];
+
+        $summary = ExternalIssueBrief::singleLine($issue->summary);
+        $localSummary = $card->summary !== '' ? $card->summary : $card->title;
+        $newSummary = null;
+        if (ExternalIssueBrief::normalize($summary) !== ExternalIssueBrief::normalize($localSummary)) {
+            if ($options->refreshSummaries && $summary !== '') {
+                $newSummary = $summary;
+            } else {
+                $entries[] = new ExternalIssueUpdateEntry(ExternalIssueUpdateState::Noted, $issue->key, $id, 'summary', $localSummary, $summary);
+            }
+        }
+
+        $newBrief = null;
+        if ($options->refreshBriefs && $details !== null) {
+            try {
+                $context = $details->read($issue->key);
+                if (!$context->isComplete()) {
+                    throw new RuntimeException('the issue could only be read partly, so the current block is kept: ' . implode('; ', $context->gaps));
+                }
+                $brief = $this->brief->merge($card, $context, $details->localCopies($id, $context, $options->apply));
+                $newBrief = $brief === $card->taskBrief ? null : $brief;
+            } catch (Throwable $exception) {
+                // The lane and status below do not depend on the issue text.
+                $entries[] = new ExternalIssueUpdateEntry(ExternalIssueUpdateState::Refused, $issue->key, $id, 'taskBrief', reason: $exception->getMessage());
+            }
+            array_push($entries, ...$this->attachmentFailures($issue->key, $id, $details));
+        }
+
+        if ($newSummary !== null || $newBrief !== null) {
+            try {
+                $result = $this->mutations->update($card->id, summary: $newSummary, taskBrief: $newBrief, expectedRevision: $revision, dryRun: !$options->apply);
+                $revision = $options->apply ? $result->newRevision : $revision;
+                $state = $this->done($options);
+                $reason = null;
+            } catch (Throwable $exception) {
+                $state = ExternalIssueUpdateState::Refused;
+                $reason = $exception->getMessage();
+            }
+            if ($newSummary !== null) {
+                $entries[] = new ExternalIssueUpdateEntry($state, $issue->key, $id, 'summary', $localSummary, $newSummary, $reason);
+            }
+            if ($newBrief !== null) {
+                $entries[] = new ExternalIssueUpdateEntry($state, $issue->key, $id, 'taskBrief', reason: $reason);
+            }
+            if ($state === ExternalIssueUpdateState::Refused) {
+                return $entries;
+            }
+        }
+
+        $status = ExternalIssueBrief::singleLine($issue->status);
+        $localStatus = $card->status->toString();
+        $newStatus = $localStatus === $status ? null : $status;
+        if ($newStatus !== null && !$this->isTrackerStatus($localStatus)) {
+            $entries[] = new ExternalIssueUpdateEntry(ExternalIssueUpdateState::Noted, $issue->key, $id, 'status', $localStatus, $status, 'the card has its own status text, which is kept');
+            $newStatus = null;
+        }
+        $lane = $this->laneFor($issue->status);
+        $localLane = $card->lane->toString();
+        $newLane = $lane === $localLane ? null : $lane;
+        if ($newStatus === null && $newLane === null) {
+            return $entries;
+        }
+
+        try {
+            $cardStatus = $newStatus === null ? null : CardStatus::fromString($newStatus);
+            if ($newLane !== null) {
+                $this->mutations->move($card->id, Lane::fromString($newLane), $options->actor, $revision, !$options->apply, $cardStatus);
+            } else {
+                $this->mutations->update($card->id, status: $cardStatus, expectedRevision: $revision, dryRun: !$options->apply);
+            }
+            $state = $this->done($options);
+            $reason = null;
+        } catch (Throwable $exception) {
+            $state = ExternalIssueUpdateState::Refused;
+            $reason = $exception->getMessage();
+        }
+        if ($newStatus !== null) {
+            $entries[] = new ExternalIssueUpdateEntry($state, $issue->key, $id, 'status', $localStatus, $newStatus, $reason);
+        }
+        if ($newLane !== null) {
+            $entries[] = new ExternalIssueUpdateEntry($state, $issue->key, $id, 'lane', $localLane, $newLane, $reason);
+        }
+
+        return $entries;
+    }
+
+    /** @return list<ExternalIssueUpdateEntry> */
+    private function attachmentFailures(string $key, string $cardId, ExternalIssueDetails $details): array
+    {
+        $failure = $details->attachmentFailure($cardId);
+
+        return $failure === null ? [] : [new ExternalIssueUpdateEntry(ExternalIssueUpdateState::Noted, $key, $cardId, 'attachments', reason: $failure)];
+    }
+
+    private function done(ExternalIssueUpdateOptions $options): ExternalIssueUpdateState
+    {
+        return $options->apply ? ExternalIssueUpdateState::Applied : ExternalIssueUpdateState::Planned;
+    }
+
+    private function laneFor(string $status): ?string
+    {
+        return ExternalIssueComparator::lanesByStatus($this->config)[mb_strtolower(ExternalIssueBrief::singleLine($status))] ?? null;
+    }
+
+    /** A status such as "Done in 4fc4b2b" is a note of the card's authors; only a bare tracker status is replaced. */
+    private function isTrackerStatus(string $status): bool
+    {
+        $map = $this->config->externalStatusToLane === [] ? $this->config->statusToLane : $this->config->externalStatusToLane;
+
+        return $status === '' || in_array(mb_strtolower($status), array_map(mb_strtolower(...), array_merge(...array_values($map))), true);
+    }
+}

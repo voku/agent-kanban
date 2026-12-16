@@ -16,6 +16,7 @@ package originally shipped with.
 | `archiveDirectory` | `?string` | `null` | Where `card archive` moves a card file. Archiving is disabled until this is set. |
 | `lanes` | `list<string>` | `['BACKLOG','READY','DOING','VERIFY','BLOCKED']` | The board's lanes, in no particular order. |
 | `statusToLane` | `array<string, list<string>>` | `[]` | Optional per-lane allow-list of status strings. Empty means "no restriction" for every lane; a lane present in this map restricts cards in that lane to the listed statuses. |
+| `externalStatusToLane` | `array<string, list<string>>` | `[]` | Optional map lane => statuses of the external tracker, ignoring case, for `external-sync` and `external-update`. Unlike `statusToLane` it restricts no card, so cards may carry their own status text. Without it, `statusToLane` is used. |
 | `wipLimits` | `array<string, int>` | `[]` | Keyed by a lane name, or a comma-joined set of lane names to cap their *combined* total, e.g. `"READY,DOING,VERIFY" => 3`. |
 | `requiredFieldsByLane` | `array<string, list<string>>` | `['READY' => ['taskBrief']]` (only if `READY` is one of `lanes`) | Field names are `Card` property names: `summary`, `taskBrief`, `assignee`, `domain`, `nextAction`, `validation`, `wave`. |
 | `transitions` | `array<string, list<string>>` | see below | Allowed lane-to-lane moves. |

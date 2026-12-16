@@ -33,13 +33,13 @@ final class ExternalIssueComparator
      */
     public function compare(CardCollection $cards, array $remoteIssues, BoardConfig $config, ?string $system = null): ExternalIssueDrift
     {
-        $localByKey = $this->indexCardsByExternalKey($cards, $system);
+        $localByKey = self::cardsByExternalKey($cards, $system);
         $remoteByKey = [];
         foreach ($remoteIssues as $issue) {
             $remoteByKey[$issue->key] = $issue;
         }
 
-        $statusToLane = $this->reverseStatusToLane($config);
+        $statusToLane = self::lanesByStatus($config);
         $entries = [];
 
         foreach ($remoteByKey as $key => $issue) {
@@ -81,7 +81,7 @@ final class ExternalIssueComparator
                 );
             }
 
-            $suggestedLane = $statusToLane[strtolower($issue->status)] ?? null;
+            $suggestedLane = $statusToLane[mb_strtolower($issue->status)] ?? null;
             if ($suggestedLane !== null && $suggestedLane !== $card->lane->toString()) {
                 $entries[] = new ExternalIssueDriftEntry(
                     DriftKind::LaneDrift,
@@ -103,9 +103,11 @@ final class ExternalIssueComparator
     }
 
     /**
+     * The cards that take part for `$system`, by explicit reference key, else by card ID (see the class docblock).
+     *
      * @return array<string, Card>
      */
-    private function indexCardsByExternalKey(CardCollection $cards, ?string $system): array
+    public static function cardsByExternalKey(CardCollection $cards, ?string $system): array
     {
         $byKey = [];
         foreach ($cards->all() as $card) {
@@ -126,19 +128,20 @@ final class ExternalIssueComparator
     }
 
     /**
-     * Builds a `strtolower(status) => lane` map, keeping only statuses that
-     * unambiguously belong to a single lane.
+     * Builds a `lowercase status => lane` map from `externalStatusToLane`, or from
+     * `statusToLane` when the board configures no separate map, keeping only
+     * statuses that unambiguously belong to a single lane.
      *
      * @return array<string, string>
      */
-    private function reverseStatusToLane(BoardConfig $config): array
+    public static function lanesByStatus(BoardConfig $config): array
     {
         $counts = [];
         $reverse = [];
 
-        foreach ($config->statusToLane as $lane => $statuses) {
+        foreach ($config->externalStatusToLane === [] ? $config->statusToLane : $config->externalStatusToLane as $lane => $statuses) {
             foreach ($statuses as $status) {
-                $key = strtolower($status);
+                $key = mb_strtolower($status);
                 $counts[$key] = ($counts[$key] ?? 0) + 1;
                 $reverse[$key] = $lane;
             }

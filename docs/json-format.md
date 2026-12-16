@@ -31,6 +31,7 @@ credentials of any kind.
 | `verification-report` | `agent-kanban verify --format=json`, `JsonBoardRenderer::verificationReportToArray()` |
 | `mutation-result` | `agent-kanban card create/update/move/claim/release/archive/restore --format=json` |
 | `external-issue-drift` | `agent-kanban external-sync --format=json` |
+| `external-issue-update` | `agent-kanban external-update --format=json`; each entry has `state` `noted`, `planned`, `applied` or `refused` |
 | `external-issue-context` | `agent-kanban card context <ID> --format=json`; texts are `{text, length, truncated}`, `gaps` names what could not be read |
 | `external-issue-comment` | `agent-kanban card context <ID> --comment=<id> --format=json` |
 | `external-issue-attachment` | `agent-kanban card context <ID> --attachment=<id> --output=<new file> --format=json` |

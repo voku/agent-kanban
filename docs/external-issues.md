@@ -138,6 +138,37 @@ What the command guarantees:
 - **Authorization stays with the adapter.** It reads what its caller may read.
   Its exceptions must not contain credentials, because their messages are shown.
 
+## Updating cards from the tracker: `external-update`
+
+`external-sync` only reports. A board whose cards stand for tracker issues can
+also be updated from the tracker, one way and only when someone runs it:
+
+```bash
+agent-kanban external-update --query="..."            # preview of lanes and statuses
+agent-kanban external-update --query="..." --apply    # write them
+agent-kanban external-update --query="..." --apply --import-missing --refresh-briefs \
+  --details-dir=.agent-loop/issue-details
+```
+
+| Option | Adds |
+| --- | --- |
+| (none) | Lane by `externalStatusToLane`, and status when the card has a bare tracker status. Own status text is kept. |
+| `--refresh-summaries` | Replace a summary that differs. |
+| `--refresh-briefs` | Write the issue's text into a marked block (`<!-- <system>-sync:start -->` … `end`) of the task brief. Text outside the markers is never changed. |
+| `--import-missing` | Create a card for an active issue without one. The issue key must be a card ID. |
+| `--details-dir=<dir>` | Also keep the full text and the attachments in `<dir>`, readable by the owner only, for agents without tracker access. Must be outside the repository or ignored by Git. Use a relative path: cards name it. |
+
+- The default is a preview that runs the same policy checks. Every write goes
+  through `CardMutationService` with the revision that was read, so a
+  disallowed transition or a concurrent edit is reported as `refused`.
+- An issue missing from the query is only noted. Nothing is closed, archived,
+  deleted, renamed or merged, and nothing is written to the tracker.
+- **`--refresh-briefs` and `--import-missing` copy issue text into files that are
+  committed.** Use them only when everyone who can read the repository may read
+  the issues; otherwise use `card context`. Values of secret-looking and long
+  opaque link parameters are removed, but that is no privacy filter.
+- A block is not refreshed from an issue that could only be read partly.
+
 ## Example: a Jira adapter (not shipped, write this in your own project)
 
 ```php
