@@ -20,10 +20,16 @@ use voku\AgentKanban\Exception\ExternalProviderException;
 use voku\AgentKanban\Exception\NotFoundException;
 use voku\AgentKanban\Exception\ValidationException;
 use voku\AgentKanban\ExternalIssue\ExternalIssueAttachmentFile;
+use voku\AgentKanban\ExternalIssue\ExternalIssueBoardUpdate;
+use voku\AgentKanban\ExternalIssue\ExternalIssueBrief;
 use voku\AgentKanban\ExternalIssue\ExternalIssueComparator;
 use voku\AgentKanban\ExternalIssue\ExternalIssueContextProvider;
 use voku\AgentKanban\ExternalIssue\ExternalIssueContextRenderer;
+use voku\AgentKanban\ExternalIssue\ExternalIssueDetails;
 use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
+use voku\AgentKanban\ExternalIssue\ExternalIssueUpdateEntry;
+use voku\AgentKanban\ExternalIssue\ExternalIssueUpdateOptions;
+use voku\AgentKanban\ExternalIssue\ExternalIssueUpdateState;
 use voku\AgentKanban\Mutation\CardMutationService;
 use voku\AgentKanban\Mutation\MutationResult;
 use voku\AgentKanban\Query\BoardQueryService;
@@ -72,6 +78,7 @@ final class CliApplication
         'next-pull'     => ['fields'],
         'lane'          => ['fields'],
         'external-sync' => ['provider-class', 'query'],
+        'external-update' => ['provider-class', 'query', 'apply', 'import-missing', 'refresh-briefs', 'refresh-summaries', 'details-dir', 'actor'],
     ];
 
     /** @var array<string, list<string>> */
@@ -146,6 +153,7 @@ final class CliApplication
                 'lane'          => $this->cmdLane($context, $positional[1] ?? '', $output),
                 'card'          => $this->cmdCard($context, $positional, $parsed, $output),
                 'external-sync' => $this->cmdExternalSync($context, $parsed, $output),
+                'external-update' => $this->cmdExternalUpdate($context, $parsed, $output),
                 default         => $this->cmdUnknown($command),
             };
         } catch (AgentKanbanException $exception) {
@@ -586,7 +594,7 @@ final class CliApplication
         }
 
         // Git must say that the file is ignored. Any other answer, also a failure, counts as "would be added".
-        if ($this->isInsideWorkTree($directory) && $this->runGit($directory, ['check-ignore', '--quiet', '--', $directory . '/' . $file])[0] !== 0) {
+        if ($this->isInsideWorkTree($directory) && $this->runGit(is_dir($directory) ? $directory : dirname($directory), ['check-ignore', '--quiet', '--', $directory . '/' . $file])[0] !== 0) {
             throw new ValidationException('The output must be outside the repository or ignored by Git.', field: 'output');
         }
     }
@@ -836,6 +844,80 @@ final class CliApplication
         }
 
         return self::EXIT_OK;
+    }
+
+    /**
+     * @param ParsedArgs $parsed
+     */
+    private function cmdExternalUpdate(BoardContext $context, array $parsed, OutputOptions $output): int
+    {
+        $options = new ExternalIssueUpdateOptions(
+            apply: ArgvParser::boolOption($parsed, 'apply'),
+            importMissing: ArgvParser::boolOption($parsed, 'import-missing'),
+            refreshBriefs: ArgvParser::boolOption($parsed, 'refresh-briefs'),
+            refreshSummaries: ArgvParser::boolOption($parsed, 'refresh-summaries'),
+            actor: ArgvParser::stringOption($parsed, 'actor', 'external-update') ?? 'external-update',
+        );
+        $readsDetails = $options->importMissing || $options->refreshBriefs;
+        $detailsDirectory = ArgvParser::stringOption($parsed, 'details-dir');
+        if ($detailsDirectory !== null) {
+            if (!$readsDetails) {
+                throw new ValidationException('--details-dir requires --import-missing or --refresh-briefs.', field: 'details-dir');
+            }
+            $detailsDirectory = rtrim($detailsDirectory, '/');
+            $parent = realpath(dirname($detailsDirectory));
+            $resolved = realpath($detailsDirectory);
+            if ($parent === false || ($resolved === false && is_link($detailsDirectory))) {
+                throw new ValidationException(sprintf('Directory does not exist: %s', dirname($detailsDirectory)), field: 'details-dir');
+            }
+            $this->assertPrivateLocation($context, $resolved === false ? $parent . '/' . basename($detailsDirectory) : $resolved, 'attachment');
+            if ($options->apply && !is_dir($detailsDirectory) && !mkdir($detailsDirectory, 0o700) && !is_dir($detailsDirectory)) {
+                throw new ConfigurationException(sprintf('Could not create directory %s.', $detailsDirectory));
+            }
+        }
+
+        $providerClass = $this->providerClass($parsed, $context->config->externalIssueSystem, 'external-update');
+        if (!is_subclass_of($providerClass, ExternalIssueProvider::class)) {
+            throw new ConfigurationException(sprintf('Class "%s" does not implement ExternalIssueProvider.', $providerClass));
+        }
+        if ($readsDetails && !is_subclass_of($providerClass, ExternalIssueContextProvider::class)) {
+            throw new ConfigurationException(sprintf('Class "%s" does not implement ExternalIssueContextProvider, which --import-missing and --refresh-briefs need.', $providerClass));
+        }
+        $provider = $this->callProvider($providerClass, static fn (): ExternalIssueProvider => new $providerClass());
+        $system = $provider->systemName();
+        $issues = $this->callProvider($system, static fn (): array => $provider->fetchActiveIssues(ArgvParser::stringOption($parsed, 'query', '') ?? ''));
+
+        $entries = (new ExternalIssueBoardUpdate($context->config, $this->mutationService($context)))->run(
+            $context->repository->loadAll(),
+            $issues,
+            $system,
+            $options,
+            $readsDetails && $provider instanceof ExternalIssueContextProvider ? new ExternalIssueDetails($provider, $detailsDirectory) : null,
+        );
+        $refused = array_filter($entries, static fn (ExternalIssueUpdateEntry $entry): bool => $entry->state === ExternalIssueUpdateState::Refused);
+
+        if ($output->isJson()) {
+            echo $this->contextEnvelope('external-issue-update', [
+                'system'      => $system,
+                'applied'     => $options->apply,
+                'remoteCount' => count($issues),
+                'entries'     => array_map(static fn (ExternalIssueUpdateEntry $entry): array => $entry->toArray(), $entries),
+            ], $output);
+        } else {
+            echo sprintf("%s: %d active issue(s) in %s\n", $options->apply ? 'Update' : 'Preview, nothing is written without --apply', count($issues), $system);
+            foreach ($entries as $entry) {
+                echo ExternalIssueBrief::singleLine(sprintf(
+                    '[%s] %s %s%s%s',
+                    $entry->state->value,
+                    $entry->cardId ?? $entry->externalKey,
+                    $entry->field,
+                    $entry->to === null ? '' : ': ' . ($entry->from === null ? '' : $entry->from . ' -> ') . $entry->to,
+                    $entry->reason === null ? '' : ' (' . $entry->reason . ')',
+                )) . "\n";
+            }
+        }
+
+        return $refused === [] ? self::EXIT_OK : self::EXIT_CONFLICT;
     }
 
     private function loadBoard(BoardContext $context): Board
@@ -1089,6 +1171,9 @@ final class CliApplication
               card archive <ID> [--disposition=completed|dropped] [--by=<name>]
               card restore <ID> [--by=<name>]
               external-sync --provider-class=<FQCN> [--query=...]
+              external-update [--provider-class=<FQCN>] [--query=...] [--apply] [--import-missing]
+                              [--refresh-briefs] [--refresh-summaries] [--details-dir=<dir>] [--actor=<name>]
+                                                  Bring cards in line with the tracker's active issues; a preview without --apply.
 
             Render filters:
               --lanes=A,B  --domain=  --assignee=  --status=  --search=  --limit=N

@@ -156,12 +156,19 @@ final class CardMutationService
         return $this->writeUpdatedCard('update', $current, $updated, $currentRevision, $dryRun, [], $changed, $now);
     }
 
+    /**
+     * `$status`, `$summary` and `$taskBrief` change in the same write, for a board that allows the new status only in
+     * the new lane, or that requires the brief there.
+     */
     public function move(
         CardId $id,
         Lane $to,
         ?string $actor = null,
         ?CardRevision $expectedRevision = null,
         bool $dryRun = false,
+        ?CardStatus $status = null,
+        ?string $summary = null,
+        ?string $taskBrief = null,
     ): MutationResult {
         $actor = $this->attributionName($actor, 'actor');
         [$current, $currentRevision] = $this->loadCurrent($id);
@@ -174,11 +181,15 @@ final class CardMutationService
         $result = $this->writeUpdatedCard(
             'move',
             $current,
-            $current->with(lane: $to, updatedAt: $now, extensionFields: $fields),
+            $current->with(lane: $to, status: $status, updatedAt: $now, summary: $summary, taskBrief: $taskBrief, extensionFields: $fields),
             $currentRevision,
             $dryRun,
             [],
-            $fields === $current->extensionFields ? ['lane'] : ['lane', CardMove::MOVED_BY_LABEL, CardMove::MOVED_FROM_LABEL],
+            [
+                'lane',
+                ...array_keys(array_filter(['status' => $status, 'summary' => $summary, 'taskBrief' => $taskBrief], static fn (mixed $value): bool => $value !== null)),
+                ...($fields === $current->extensionFields ? [] : [CardMove::MOVED_BY_LABEL, CardMove::MOVED_FROM_LABEL]),
+            ],
             $now,
         );
 

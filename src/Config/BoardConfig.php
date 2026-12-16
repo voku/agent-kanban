@@ -42,6 +42,7 @@ final readonly class BoardConfig
     /**
      * @param list<string> $lanes
      * @param StatusToLaneMap $statusToLane
+     * @param StatusToLaneMap $externalStatusToLane lane => external tracker statuses; maps only, restricts no card
      * @param WipLimitMap $wipLimits
      * @param RequiredFieldsMap|null $requiredFieldsByLane
      * @param TransitionMap|null $transitions
@@ -60,6 +61,7 @@ final readonly class BoardConfig
         public ?string $externalIssueSystem = null,
         public ?string $id = null,
         public ?string $title = null,
+        public array $externalStatusToLane = [],
     ) {
         $this->requiredFieldsByLane = $requiredFieldsByLane
             ?? (in_array('READY', $lanes, true) ? ['READY' => ['taskBrief']] : []);
@@ -74,6 +76,7 @@ final readonly class BoardConfig
         }
         $this->assertValidLanes($lanes);
         $this->assertLaneReferencesAreKnown('statusToLane', array_keys($statusToLane));
+        $this->assertLaneReferencesAreKnown('externalStatusToLane', array_keys($externalStatusToLane));
         $this->assertLaneReferencesAreKnown('requiredFieldsByLane', array_keys($this->requiredFieldsByLane));
         $this->assertValidWipLimits($wipLimits);
         $this->assertValidTransitions($this->transitions);
@@ -99,6 +102,7 @@ final readonly class BoardConfig
          *   archiveDirectory?: string|null,
          *   lanes?: list<string>,
          *   statusToLane?: StatusToLaneMap,
+         *   externalStatusToLane?: StatusToLaneMap,
          *   wipLimits?: WipLimitMap,
          *   requiredFieldsByLane?: RequiredFieldsMap,
          *   transitions?: TransitionMap,
@@ -133,6 +137,7 @@ final readonly class BoardConfig
             externalIssueSystem: $data['externalIssueSystem'] ?? null,
             id: isset($data['id']) && is_string($data['id']) && $data['id'] !== '' ? $data['id'] : null,
             title: isset($data['title']) && is_string($data['title']) && $data['title'] !== '' ? $data['title'] : null,
+            externalStatusToLane: $data['externalStatusToLane'] ?? [],
         );
     }
 
@@ -245,6 +250,7 @@ final readonly class BoardConfig
      *   archiveDirectory: string|null,
      *   lanes: list<string>,
      *   statusToLane: StatusToLaneMap,
+     *   externalStatusToLane: StatusToLaneMap,
      *   wipLimits: WipLimitMap,
      *   requiredFieldsByLane: RequiredFieldsMap,
      *   transitions: TransitionMap,
@@ -263,6 +269,7 @@ final readonly class BoardConfig
             'archiveDirectory' => $this->archiveDirectory,
             'lanes' => $this->lanes,
             'statusToLane' => $this->statusToLane,
+            'externalStatusToLane' => $this->externalStatusToLane,
             'wipLimits' => $this->wipLimits,
             'requiredFieldsByLane' => $this->requiredFieldsByLane,
             'transitions' => $this->transitions,

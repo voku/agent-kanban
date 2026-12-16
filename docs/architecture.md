@@ -79,7 +79,9 @@ break was preferred over carrying the old architecture forward); see
 - **`ExternalIssue\`** — `ExternalIssueProvider` (interface, implemented by
   the host), `ExternalIssueComparator` (structured drift between local cards
   and remote records), `ExternalIssueContextProvider` (one issue's text,
-  comments and attachments, read on demand by `card context`). No network code, no Jira-specific strings, anywhere
+  comments and attachments, read on demand by `card context`),
+  `ExternalIssueBoardUpdate` (explicit one-way update of cards through
+  `CardMutationService`). No network code, no Jira-specific strings, anywhere
   in this namespace. See `docs/external-issues.md`.
 - **`Cli\`** — `CliApplication` and its small collaborators
   (`ArgvParser`, `BoardContextFactory`, `OutputFormat`). Every command is a
