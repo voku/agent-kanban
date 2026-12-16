@@ -184,7 +184,7 @@ interface ExternalIssuePersistencePolicy
     // An attachment file (card context --output) or the --details-dir copy.
     public function localCopyRefusal(string $system, string $key, string $path): ?string;
 
-    // Issue text in card files: --refresh-briefs and --import-missing.
+    // Issue text in card files: --refresh-briefs, --import-missing and --refresh-summaries.
     public function trackedCopyRefusal(string $system, string $key): ?string;
 }
 ```
@@ -193,7 +193,7 @@ interface ExternalIssuePersistencePolicy
 The path is absolute with its directory resolved, so a link cannot hide where a
 file lands. `card context` asks before the attachment is fetched and again just
 before it is written; `external-update` asks before the issue is read, so a
-refused card costs no tracker call, and reports the card or block as `refused`
+refused card costs no tracker call, and reports the card, block or summary as `refused`
 while the lane and status still follow the tracker. Without a policy this
 package writes as described above. The checks of this package (never in the
 board's directories, never where Git would add an attachment) apply either way.

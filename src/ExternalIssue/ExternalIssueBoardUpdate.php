@@ -146,7 +146,10 @@ final readonly class ExternalIssueBoardUpdate
         $localSummary = $card->summary !== '' ? $card->summary : $card->title;
         $newSummary = null;
         if (ExternalIssueBrief::normalize($summary) !== ExternalIssueBrief::normalize($localSummary)) {
-            if ($options->refreshSummaries && $summary !== '') {
+            $summaryRefusal = $options->refreshSummaries ? $this->persistence?->trackedCopyRefusal($system, $issue->key) : null;
+            if ($summaryRefusal !== null) {
+                $entry(ExternalIssueUpdateState::Refused, 'summary', $localSummary, $summary, $summaryRefusal);
+            } elseif ($options->refreshSummaries && $summary !== '') {
                 $newSummary = $summary;
             } else {
                 $entry(ExternalIssueUpdateState::Noted, 'summary', $localSummary, $summary);
@@ -232,10 +235,14 @@ final readonly class ExternalIssueBoardUpdate
             return null;
         }
         $directory = $details->directory();
-        $resolved = $directory === null ? false : realpath($directory);
+        if ($directory !== null) {
+            // A preview does not create the directory, so its parent is resolved instead.
+            $parent = realpath(dirname($directory));
+            $directory = realpath($directory) ?: ($parent === false ? $directory : $parent . '/' . basename($directory));
+        }
 
         return $this->persistence->trackedCopyRefusal($system, $key)
-            ?? ($directory === null ? null : $this->persistence->localCopyRefusal($system, $key, $resolved === false ? $directory : $resolved));
+            ?? ($directory === null ? null : $this->persistence->localCopyRefusal($system, $key, $directory));
     }
 
     /** @return string|null why the change was refused; null when it was made, or with a preview would be */

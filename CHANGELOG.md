@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
-- `ExternalIssuePersistencePolicy`, an optional host decision whether tracker content may be written into files. `CliApplication` accepts it as `persistencePolicy:` and asks it before `card context --attachment --output` writes a file (with the resolved path, before the fetch and again before the write) and before `external-update` copies issue text into a card (`--refresh-briefs`, `--import-missing`) or into `--details-dir`. A refusal names the host's reason and writes nothing; the lane and status update is not held back. Without a policy nothing changes (#89).
+- `ExternalIssuePersistencePolicy`, an optional host decision whether tracker content may be written into files. `CliApplication` accepts it as `persistencePolicy:` and asks it before `card context --attachment --output` writes a file (with the resolved path, before the fetch and again before the write) and before `external-update` copies issue text into a card (`--refresh-briefs`, `--import-missing`, `--refresh-summaries`) or into `--details-dir`. A refusal names the host's reason and writes nothing; the lane and status update is not held back. Without a policy nothing changes (#89).
 
 ### Fixed
 

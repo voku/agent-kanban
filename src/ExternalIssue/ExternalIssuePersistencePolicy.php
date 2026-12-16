@@ -19,8 +19,8 @@ interface ExternalIssuePersistencePolicy
     public function localCopyRefusal(string $system, string $key, string $path): ?string;
 
     /**
-     * May the issue's text be written into the board's own card files, by `external-update --refresh-briefs` or
-     * `--import-missing`? Card files are usually committed. Return null to allow, or the reason shown when not.
+     * May the issue's text be written into the board's own card files, by `external-update --refresh-briefs`,
+     * `--import-missing` or `--refresh-summaries`? Card files are usually committed. Return null to allow, or the reason shown when not.
      */
     public function trackedCopyRefusal(string $system, string $key): ?string;
 }

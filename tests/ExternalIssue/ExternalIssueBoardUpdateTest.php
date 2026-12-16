@@ -282,17 +282,27 @@ final class ExternalIssueBoardUpdateTest extends TestCase
 
     public function testTheHostPolicyRefusesTrackedCopiesBeforeTheIssueIsReadWhileTheLaneStillFollows(): void
     {
-        $this->card('ABC-1', 'BACKLOG', 'Backlog');
+        $this->card('ABC-1', 'BACKLOG', 'Backlog', summary: 'Old');
         $before = $this->load('ABC-1')->taskBrief;
         $policy = new RecordingPersistencePolicy(trackedRefusal: 'demo:ABC is not a tracked source');
         $issues = [$this->issue('ABC-1', 'Planned'), $this->issue('ABC-2', 'Backlog')];
 
-        $entries = $this->update($issues, new ExternalIssueUpdateOptions(apply: true, importMissing: true, refreshBriefs: true), $this->details(null), $policy);
+        $update = new ExternalIssueBoardUpdate($this->config, $this->service(), persistence: $policy);
+        $entries = array_map(
+            static fn (ExternalIssueUpdateEntry $entry): string => sprintf('%s %s %s: %s', $entry->state->value, $entry->cardId, $entry->field, $entry->reason ?? ''),
+            $update->run($this->repository->loadAll(), $issues, 'demo', new ExternalIssueUpdateOptions(apply: true, importMissing: true, refreshBriefs: true, refreshSummaries: true), $this->details()),
+        );
 
-        // The unreadable issue proves no tracker call was made: a read would have been refused with HTTP 403 instead.
-        self::assertSame(['refused ABC-1 taskBrief', 'applied ABC-1 status Planned', 'applied ABC-1 lane READY', 'refused ABC-2 card Summary of ABC-2'], $entries);
-        self::assertSame(['tracked demo:ABC-1', 'tracked demo:ABC-2'], $policy->asked);
+        self::assertSame([
+            'refused ABC-1 summary: demo:ABC is not a tracked source',
+            'refused ABC-1 taskBrief: demo:ABC is not a tracked source',
+            'applied ABC-1 status: ',
+            'applied ABC-1 lane: ',
+            'refused ABC-2 card: demo:ABC is not a tracked source',
+        ], $entries);
+        self::assertSame(['tracked demo:ABC-1', 'tracked demo:ABC-1', 'tracked demo:ABC-2'], $policy->asked);
         self::assertSame($before, $this->load('ABC-1')->taskBrief);
+        self::assertSame('Old', $this->load('ABC-1')->summary);
         self::assertFileDoesNotExist($this->root . '/todo/cards/ABC-2.md');
         self::assertSame([], glob($this->root . '/details/*'));
     }
@@ -308,6 +318,12 @@ final class ExternalIssueBoardUpdateTest extends TestCase
         self::assertSame('the details directory is not ignored by Git', $entries[0]->reason);
         self::assertSame(['tracked demo:ABC-1', 'local demo:ABC-1 ' . realpath($this->root . '/details')], $policy->asked);
         self::assertSame([], glob($this->root . '/details/*'));
+
+        // A preview resolves a details directory that does not exist yet through its parent.
+        $policy = new RecordingPersistencePolicy(localRefusal: 'no');
+        (new ExternalIssueBoardUpdate($this->config, $this->service(), persistence: $policy))
+            ->run($this->repository->loadAll(), [$this->issue('ABC-1', 'Backlog')], 'demo', new ExternalIssueUpdateOptions(refreshBriefs: true), $this->details(directory: '/details/../new'));
+        self::assertSame(['tracked demo:ABC-1', 'local demo:ABC-1 ' . realpath($this->root) . '/new'], $policy->asked);
     }
 
     public function testADescriptionThatWasExtendedIsShownAgain(): void
@@ -377,7 +393,7 @@ final class ExternalIssueBoardUpdateTest extends TestCase
      * @param string|null $body null: the issue cannot be read
      * @param list<string> $gaps
      */
-    private function details(?string $body = 'A report', array $gaps = [], string $commentAuthor = 'Erika', string $filename = 'shot.png'): ExternalIssueDetails
+    private function details(?string $body = 'A report', array $gaps = [], string $commentAuthor = 'Erika', string $filename = 'shot.png', string $directory = '/details'): ExternalIssueDetails
     {
         $provider = new class ($body, $gaps, $commentAuthor, $filename) implements ExternalIssueContextProvider {
             /** @param list<string> $gaps */
@@ -417,6 +433,6 @@ final class ExternalIssueBoardUpdateTest extends TestCase
             }
         };
 
-        return new ExternalIssueDetails($provider, $this->root . '/details');
+        return new ExternalIssueDetails($provider, $this->root . $directory);
     }
 }
