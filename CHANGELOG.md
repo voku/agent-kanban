@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+### Changed
+
+- The Composer dist archive no longer ships development-only files: `.claude/`, `.release/`, `AGENTS.md`, `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, `Makefile`, `SECURITY.md`, `docs/` and `renovate.json` are marked `export-ignore`. The documentation stays in the repository on GitHub; `bin/agent-kanban`, `src/`, `README.md`, `CHANGELOG.md`, `UPGRADING.md` and `LICENSE` still ship.
+
 ## 0.5.8 - 2026-12-16
 
 ### Added
