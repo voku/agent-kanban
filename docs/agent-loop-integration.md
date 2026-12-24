@@ -11,7 +11,7 @@ claim that `agent-kanban` owns any part of the larger governed lifecycle.
 
 ## Current integration status
 
-Current `agent-loop` delegates its `board` and `board:verify` namespaces to
+Current `agent-loop` delegates its `board` namespace, `board verify` included, to
 `voku\AgentKanban\Cli\CliApplication`. The removed pre-1.0
 `TodoBoardSource`/`TodoBoardVerifier`/`TodoBoardCli` classes are historical and
 are not the current integration path.
