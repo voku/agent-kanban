@@ -90,13 +90,20 @@ final class CliApplication
         'create'  => ['title', 'lane', 'status', 'summary', 'next', 'validation', 'brief', 'dry-run', 'generate-id'],
         'update'  => [
             'title', 'status', 'domain', 'assignee', 'summary', 'next', 'validation',
-            'priority', 'wave', 'brief', 'handoff', 'dry-run', 'expected-revision',
+            'priority', 'wave', 'brief', 'handoff', 'clear', 'dry-run', 'expected-revision',
         ],
         'move'    => ['to', 'actor', 'dry-run', 'expected-revision'],
         'claim'   => ['by', 'expires', 'move-to-doing', 'dry-run', 'expected-revision'],
         'release' => ['by', 'dry-run', 'expected-revision'],
         'archive' => ['dry-run', 'expected-revision', 'disposition', 'by'],
         'restore' => ['dry-run', 'expected-revision', 'by'],
+    ];
+
+    /** @var array<string, string> option of `card update` => card field, for the fields a card may have empty */
+    private const array CLEARABLE_OPTIONS = [
+        'domain' => 'domain', 'assignee' => 'assignee', 'summary' => 'summary', 'next' => 'nextAction',
+        'validation' => 'validation', 'priority' => 'priority', 'wave' => 'wave', 'brief' => 'taskBrief',
+        'handoff' => 'handoffNotes',
     ];
 
     /**
@@ -775,9 +782,35 @@ final class CliApplication
             handoffNotes: ArgvParser::stringOption($parsed, 'handoff'),
             expectedRevision: $expectedRevision,
             dryRun: $dryRun,
+            clear: $this->fieldsToClear($parsed, $id),
         );
 
         return $this->reportMutation($result, $output);
+    }
+
+    /**
+     * `--clear=next,priority` names the fields as the options that set them.
+     *
+     * @param ParsedArgs $parsed
+     *
+     * @return list<string>
+     */
+    private function fieldsToClear(array $parsed, CardId $id): array
+    {
+        $names = ArgvParser::stringOption($parsed, 'clear');
+        if ($names === null) {
+            return [];
+        }
+        $fields = [];
+        foreach (array_map(trim(...), explode(',', $names)) as $name) {
+            $fields[] = self::CLEARABLE_OPTIONS[$name] ?? throw new ValidationException(
+                sprintf('--clear cannot empty "%s". It takes: %s.', $name, implode(', ', array_keys(self::CLEARABLE_OPTIONS))),
+                field: 'clear',
+                cardId: $id->toString(),
+            );
+        }
+
+        return array_values(array_unique($fields));
     }
 
     /**
@@ -1234,7 +1267,7 @@ final class CliApplication
               card create [<ID>|--generate-id] --title=... [--lane=] [--status=] [--summary=] [--next=] [--validation=] [--brief=]
               card update <ID> [--title=] [--status=] [--domain=] [--assignee=] [--summary=]
                                                    [--next=] [--validation=] [--priority=] [--wave=]
-                                                   [--brief=] [--handoff=]
+                                                   [--brief=] [--handoff=] [--clear=<field,...>]
               card move <ID> --to=<LANE> [--actor=]
               card claim <ID> --by=<actor> [--expires=<ISO8601>] [--move-to-doing]
               card release <ID> --by=<actor>

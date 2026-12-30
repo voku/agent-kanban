@@ -219,6 +219,24 @@ final class CliApplicationTest extends TestCase
         self::assertSame(0, $release['exitCode']);
     }
 
+    public function testCardUpdateClearsFieldsByTheirOptionNames(): void
+    {
+        $root = $this->emptyBoard();
+        $this->runCli(['card', 'create', 'ABC-1', '--title=New', '--lane=BACKLOG', '--next=Go', '--validation=true'], $root);
+
+        $clear = $this->runCli(['card', 'update', 'ABC-1', '--summary=Kept', '--clear=next, priority'], $root);
+        self::assertSame(0, $clear['exitCode']);
+        $card = (string) file_get_contents($root . '/todo/cards/ABC-1.md');
+        self::assertStringNotContainsString('**Next:**', $card);
+        self::assertStringContainsString('**Validation:** true', $card);
+        self::assertStringContainsString('Kept', $card);
+
+        $refused = $this->runCli(['card', 'update', 'ABC-1', '--clear=title'], $root);
+        self::assertSame(1, $refused['exitCode']);
+        self::assertStringContainsString('It takes: domain, assignee', $refused['stderr']);
+        self::assertSame(1, $this->runCli(['card', 'update', 'ABC-1', '--next='], $root)['exitCode']);
+    }
+
     public function testCardCreateAcceptsNextActionAndValidationWithoutFollowUpUpdate(): void
     {
         $root = $this->emptyBoard();
