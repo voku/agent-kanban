@@ -36,12 +36,18 @@ class itself contains no board logic.
 
 ```text
 --lanes=A,B   --domain=<substr>   --assignee=<substr>
---status=<substr>   --search=<substr>   --limit=<N>
+--status=<substr>   --search=<substr>   --limit=<N>   --archived
 ```
 
 `--search` matches (case-insensitively) against card ID, status, domain,
 assignee, and summary. `--limit` caps how many cards are shown per lane
 (`0` or omitted = no limit).
+
+`--archived` lists the cards of the archive instead of the board, ordered by
+card number, with the disposition and the name each was archived with. The other
+filters apply; `--limit` then caps the whole list. Files that are not a readable
+card of this board are left out, as in the done count. A board without an
+`archiveDirectory` refuses it (exit `5`).
 
 ## Keeping JSON output small
 

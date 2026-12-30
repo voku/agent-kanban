@@ -19,11 +19,11 @@ final class ArgvParser
         'to', 'actor', 'by', 'expires', 'move-to-doing', 'provider-class', 'query',
         'fields', 'compact', 'board', 'generate-id', 'disposition',
         'full', 'comment', 'attachment', 'output',
-        'apply', 'import-missing', 'refresh-briefs', 'refresh-summaries', 'details-dir', 'check', 'clear',
+        'apply', 'import-missing', 'refresh-briefs', 'refresh-summaries', 'details-dir', 'check', 'clear', 'archived',
     ];
 
     /** @var list<string> */
-    private const array BOOLEAN_OPTIONS = ['dry-run', 'move-to-doing', 'compact', 'generate-id', 'full', 'apply', 'import-missing', 'refresh-briefs', 'refresh-summaries', 'check'];
+    private const array BOOLEAN_OPTIONS = ['dry-run', 'move-to-doing', 'compact', 'generate-id', 'full', 'apply', 'import-missing', 'refresh-briefs', 'refresh-summaries', 'check', 'archived'];
 
     /**
      * @param list<string> $tokens

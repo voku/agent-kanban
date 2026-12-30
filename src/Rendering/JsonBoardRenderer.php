@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentKanban\Rendering;
 
 use voku\AgentKanban\Board;
+use voku\AgentKanban\Domain\ArchiveDisposition;
 use voku\AgentKanban\Domain\Card;
 use voku\AgentKanban\Query\BoardQueryService;
 use voku\AgentKanban\Repository\BoardListEntry;
@@ -70,7 +71,7 @@ final class JsonBoardRenderer
     /**
      * @param list<BoardListEntry> $boards every configured board (`BoardContextResolution::$boards`)
      *
-     * @return array{schemaVersion: int, type: string, generatedAt: string, projectPrefix: string, laneCounts: array<string, int>, transitions: \stdClass, totalCards: int, doneCount: int, formatVersion: int, boards: list<array{id: string, title: string|null, projectPrefix: string, default: bool, selected: bool}>}
+     * @return array{schemaVersion: int, type: string, generatedAt: string, projectPrefix: string, laneCounts: array<string, int>, transitions: \stdClass, totalCards: int, doneCount: int, hasArchive: bool, formatVersion: int, boards: list<array{id: string, title: string|null, projectPrefix: string, default: bool, selected: bool}>}
      */
     public function summaryToArray(Board $board, array $boards = []): array
     {
@@ -86,6 +87,7 @@ final class JsonBoardRenderer
             'transitions'   => (object) $board->config->transitions,
             'totalCards'    => $summary->totalCards,
             'doneCount'     => $summary->doneCount,
+            'hasArchive'    => $board->config->archiveDirectory !== null,
             'formatVersion' => $summary->formatVersion,
             'boards'        => array_map(static fn (BoardListEntry $entry): array => [
                 'id'            => $entry->id,
@@ -131,6 +133,32 @@ final class JsonBoardRenderer
             'count'         => count($cards),
             'cards'         => array_map(
                 fn (Card $card): array => $this->cardToArray($card, $fields),
+                $cards,
+            ),
+        ];
+    }
+
+    /**
+     * Archived cards. Each card object also has `archive`: why it left the board and who archived it, as recorded, or
+     * null where the archive recorded nothing.
+     *
+     * @param list<Card> $cards
+     * @param CardFieldSelection|null $fields Null emits complete card objects.
+     *
+     * @return array{schemaVersion: int, type: string, generatedAt: string, count: int, cards: list<non-empty-array<string, mixed>>}
+     */
+    public function archivedCardsToEnvelope(array $cards, ?CardFieldSelection $fields = null): array
+    {
+        return [
+            'schemaVersion' => self::SCHEMA_VERSION,
+            'type'          => 'archived-card-list',
+            'generatedAt'   => $this->now(),
+            'count'         => count($cards),
+            'cards'         => array_map(
+                fn (Card $card): array => [...$this->cardToArray($card, $fields), 'archive' => [
+                    'disposition' => $card->extensionFields[ArchiveDisposition::FIELD_LABEL] ?? null,
+                    'by'          => $card->extensionFields[ArchiveDisposition::ARCHIVED_BY_LABEL] ?? null,
+                ]],
                 $cards,
             ),
         ];

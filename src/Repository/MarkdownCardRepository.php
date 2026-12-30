@@ -60,13 +60,25 @@ final class MarkdownCardRepository
 
     public function archivedCount(): int
     {
+        return count($this->loadArchived());
+    }
+
+    /**
+     * The archived cards of this board, ordered by their number, read-only. A file that is not a readable card of
+     * this board under its own name is left out. A card says nothing about being archived except in its archive
+     * fields, see {@see ArchiveDisposition}.
+     *
+     * @return list<Card>
+     */
+    public function loadArchived(): array
+    {
         if ($this->config->archiveDirectory === null) {
-            return 0;
+            return [];
         }
 
         $directory = $this->absolutePath($this->config->archiveDirectory);
         if (!is_dir($directory)) {
-            return 0;
+            return [];
         }
 
         $this->assertNoSymlinkComponents($directory);
@@ -77,8 +89,7 @@ final class MarkdownCardRepository
 
         sort($files);
 
-        $count = 0;
-        $seenIds = [];
+        $cards = [];
         foreach ($files as $file) {
             if (!is_file($file) || is_link($file)) {
                 continue;
@@ -95,15 +106,15 @@ final class MarkdownCardRepository
                 continue;
             }
 
-            if ($card->id->toString() !== $filenameId || isset($seenIds[$filenameId])) {
+            if ($card->id->toString() !== $filenameId || isset($cards[$filenameId])) {
                 continue;
             }
 
-            $seenIds[$filenameId] = true;
-            ++$count;
+            $cards[$filenameId] = $card;
         }
+        uksort($cards, strnatcmp(...));
 
-        return $count;
+        return array_values($cards);
     }
 
     /** @return list<string> */

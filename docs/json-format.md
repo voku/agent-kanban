@@ -28,6 +28,7 @@ credentials of any kind.
 | `board-summary` | `agent-kanban summary --format=json`, `JsonBoardRenderer::summaryToArray()` |
 | `card` | `agent-kanban card show --format=json`, `JsonBoardRenderer::cardToEnvelope()` |
 | `card-list` | `agent-kanban render/lane/next-pull --format=json`, `JsonBoardRenderer::cardsToEnvelope()` |
+| `archived-card-list` | `agent-kanban render --archived --format=json`, `JsonBoardRenderer::archivedCardsToEnvelope()`: a `card-list` whose cards also have `archive` (`{disposition, by}`, each as recorded or `null`), ordered by card number |
 | `verification-report` | `agent-kanban verify --format=json`, `JsonBoardRenderer::verificationReportToArray()` |
 | `board-migration` | `agent-kanban migrate --format=json`: `needed`, `applied`, `steps` (`{kind, path, to, reason}`; `kind` is `move-card`, `move-directory`, `rewrite-card`, `rewrite-metadata` or `rewrite-config`) and `conflicts` |
 | `mutation-result` | `agent-kanban card create/update/move/claim/release/archive/restore --format=json` |
@@ -51,6 +52,7 @@ credentials of any kind.
   "transitions": { "BACKLOG": ["READY"], "READY": ["DOING", "BACKLOG"] },
   "totalCards": 4,
   "doneCount": 301,
+  "hasArchive": true,
   "formatVersion": 1,
   "boards": [
     { "id": "ITPNG", "title": null, "projectPrefix": "ITPNG", "default": true, "selected": true }
@@ -61,6 +63,9 @@ credentials of any kind.
 `boards` lists every configured board in the order of the configuration. `id` is what `--board` takes; `selected` marks
 the board this summary is about, `default` the one a command without `--board` reads. A renderer that was given no
 list writes an empty one.
+
+`doneCount` is the number of cards in the archive. `hasArchive` says whether the board has an `archiveDirectory`, without
+which `card archive`, `card restore` and `render --archived` are refused.
 
 `transitions` names, for each lane, the lanes `card move` allows from it (`BoardConfig::$transitions`). A lane that is missing
 or has an empty list allows none. An empty configuration is `{}`.

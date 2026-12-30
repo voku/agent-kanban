@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentKanban\Rendering;
 
 use voku\AgentKanban\Board;
+use voku\AgentKanban\Domain\ArchiveDisposition;
 use voku\AgentKanban\Domain\Card;
 use voku\AgentKanban\Domain\Lane;
 use voku\AgentKanban\Query\BoardQueryService;
@@ -259,6 +260,35 @@ final class BoardRenderer
     private function containsIgnoreCase(string $haystack, string $needle): bool
     {
         return str_contains(mb_strtolower($haystack), mb_strtolower($needle));
+    }
+
+    /**
+     * @param list<Card> $cards the archived cards to show
+     * @param int $matching how many match the filters
+     */
+    public function renderArchived(array $cards, int $matching, RenderOptions $options): string
+    {
+        $lines = [
+            '# Archived Cards',
+            '',
+            $this->formatFilters($options),
+            '',
+            sprintf('_%d shown / %d filtered_', count($cards), $matching),
+        ];
+        if ($cards !== []) {
+            array_push($lines, '', '| Card | Title | Lane | Disposition | Archived by |', '| --- | --- | --- | --- | --- |');
+        }
+        foreach ($cards as $card) {
+            $lines[] = '| ' . implode(' | ', array_map($this->escape(...), [
+                $card->id->toString(),
+                $card->title,
+                $card->lane->toString(),
+                $card->extensionFields[ArchiveDisposition::FIELD_LABEL] ?? '-',
+                $card->extensionFields[ArchiveDisposition::ARCHIVED_BY_LABEL] ?? '-',
+            ])) . ' |';
+        }
+
+        return implode("\n", $lines) . "\n";
     }
 
     private function formatFilters(RenderOptions $options): string
