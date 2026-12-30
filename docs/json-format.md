@@ -48,11 +48,15 @@ credentials of any kind.
   "generatedAt": "2026-07-12T09:00:00+00:00",
   "projectPrefix": "ITPNG",
   "laneCounts": { "BACKLOG": 1, "READY": 2, "DOING": 1, "VERIFY": 0, "BLOCKED": 0 },
+  "transitions": { "BACKLOG": ["READY"], "READY": ["DOING", "BACKLOG"] },
   "totalCards": 4,
   "doneCount": 301,
   "formatVersion": 1
 }
 ```
+
+`transitions` names, for each lane, the lanes `card move` allows from it (`BoardConfig::$transitions`). A lane that is missing
+or has an empty list allows none. An empty configuration is `{}`.
 
 ### `card` (the `card` object shape is reused inside `card-list`)
 

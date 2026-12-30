@@ -67,7 +67,7 @@ final class JsonBoardRenderer
     }
 
     /**
-     * @return array{schemaVersion: int, type: string, generatedAt: string, projectPrefix: string, laneCounts: array<string, int>, totalCards: int, doneCount: int, formatVersion: int}
+     * @return array{schemaVersion: int, type: string, generatedAt: string, projectPrefix: string, laneCounts: array<string, int>, transitions: \stdClass, totalCards: int, doneCount: int, formatVersion: int}
      */
     public function summaryToArray(Board $board): array
     {
@@ -79,6 +79,8 @@ final class JsonBoardRenderer
             'generatedAt'   => $this->now(),
             'projectPrefix' => $board->config->projectPrefix,
             'laneCounts'    => $summary->laneCounts,
+            // Always an object, also for a board without transitions.
+            'transitions'   => (object) $board->config->transitions,
             'totalCards'    => $summary->totalCards,
             'doneCount'     => $summary->doneCount,
             'formatVersion' => $summary->formatVersion,

@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- The JSON of `summary` names the allowed lane moves in `transitions`, so a user interface can offer `card move` without repeating the board's rules.
 - `agent-kanban migrate` brings a board of an earlier version to the current layout; `--check` only lists the steps and exits 4 when there are any. `Migration\BoardMigration` offers the same to a host (`plan()`, `apply()`, `assertCurrent()`).
 - A board that needs the migration is refused with exit code 5 and the command to run, by every command and by `BoardContextResolver`; `BoardConfig::fromArray()` refuses the removed setting as well. A single card in the notation of 0.1 is refused as any other invalid card is: exit code 4 from `verify`, 1 from the other commands.
 
