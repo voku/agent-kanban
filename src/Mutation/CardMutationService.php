@@ -655,7 +655,7 @@ final class CardMutationService
     private function assertStaysInItsSection(CardId $id, array $texts): void
     {
         foreach ($texts as $field => $text) {
-            if ($text !== null && preg_match('/(?:^|\R)(## [^\r\n]*)/', $text, $match) === 1) {
+            if ($text !== null && preg_match('/(?:^|[\r\n])(## [^\r\n]*)/', $text, $match) === 1) {
                 throw new ValidationException(
                     sprintf('The line "%s" would start a new section of the card and cut the text off there. Use "### " for a heading inside the text.', $match[1]),
                     field: $field,

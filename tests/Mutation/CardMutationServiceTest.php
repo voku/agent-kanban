@@ -179,7 +179,7 @@ final class CardMutationServiceTest extends TestCase
         $id = CardId::fromString('ABC-1');
         $lane = Lane::fromString('BACKLOG');
         $status = CardStatus::fromString('');
-        $text = "Intro\n\n### Fine\n\n - ## not at the start\n##no space";
+        $text = "Intro\n\n### Fine\n\n - ## not at the start\n##no space\n✅## in the line";
         $service->create($id, $lane, $status, 'Title', taskBrief: $text);
         self::assertSame($text, $service->update($id, handoffNotes: $text)->card->taskBrief);
         $before = $this->readFile($root . '/todo/cards/ABC-1.md');
