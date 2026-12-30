@@ -178,6 +178,9 @@ final class CliApplication
     private function cmdMigrate(array $parsed, OutputOptions $output): int
     {
         $this->assertAllowedOptions($parsed, ['check'], 'migrate');
+        if (isset($parsed['options']['board'])) {
+            throw new ValidationException('Option --board is not valid for "migrate": it always migrates every board of the configuration.');
+        }
         $root = ArgvParser::stringOption($parsed, 'root');
         $root = $root === null ? $this->defaultRootPath : ($root === '/' ? '/' : rtrim($root, '/'));
         $config = ArgvParser::stringOption($parsed, 'config');

@@ -13,11 +13,14 @@ In an Agent Loop project, `vendor/bin/agent-loop setup migrate` does it together
 with everything else that needs migrating.
 
 Until then every command refuses a board of an earlier version with exit code 5,
-so no board is ever shown with cards missing. The migration
+so no board is ever shown with cards missing. If only a single card is old, the
+error is that of an invalid card: exit code 4 from `verify`, 1 from the others.
+A script should run `migrate --check` and not look for exit code 5. The migration
 
 - moves cards from the old card directory (`legacyCardDirectory`, by default
-  `todo/jira/`, and the flat `cards/` and `jira/`) into `cardDirectory`, and
-  corrects `Source` in `todo/board.md`;
+  `todo/jira/`) into `cardDirectory`, and corrects `Source` in `todo/board.md`;
+- moves a flat `cards/` or `jira/` as a whole, with everything in it, when it was
+  the board's only card directory;
 - removes `legacyCardDirectory` from the configuration;
 - renames `Next pull rank` to `Priority`, and gives a brief that starts at
   `#### <ID>:` its `## Agent Task Brief` heading, in cards and archived cards.

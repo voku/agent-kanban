@@ -7,6 +7,7 @@ namespace voku\AgentKanban\Config;
 use JsonException;
 use voku\AgentKanban\Domain\Lane;
 use voku\AgentKanban\Exception\ConfigurationException;
+use voku\AgentKanban\Migration\BoardMigration;
 
 /**
  * @phpstan-type TransitionMap array<string, list<string>>
@@ -89,6 +90,10 @@ final readonly class BoardConfig
     {
         if (!isset($data['projectPrefix']) || !is_string($data['projectPrefix']) || $data['projectPrefix'] === '') {
             throw new ConfigurationException('Config requires a non-empty string "projectPrefix".');
+        }
+
+        if (array_key_exists('legacyCardDirectory', $data)) {
+            throw new ConfigurationException('"legacyCardDirectory" is no longer a setting. ' . BoardMigration::HINT);
         }
 
         /**

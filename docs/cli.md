@@ -17,7 +17,7 @@ class itself contains no board logic.
 | `summary` | Lane counts and WIP health. |
 | `render [filters]` | Render lanes with optional filters (see below). |
 | `verify` | Verify board integrity; see exit codes below. |
-| `migrate [--check]` | Bring a board of an earlier version to the current layout: one card directory, no `legacyCardDirectory` setting, cards in the current notation. `--check` lists the steps, changes nothing and exits `4` when there are any. Nothing is changed while there is a conflict (exit `3`). Every other command refuses such a board (exit `5`). |
+| `migrate [--check]` | Bring a board of an earlier version to the current layout: one card directory, no `legacyCardDirectory` setting, cards in the current notation. `--check` lists the steps, changes nothing and exits `4` when there are any. Nothing is changed while there is a conflict (exit `3`). It covers every board of the configuration, so `--board` is refused. Every other command refuses an old layout (exit `5`) and an old card (exit `4` from `verify`, `1` otherwise). |
 | `next-pull` | Cards with a configured pull priority `> 0`, ranked ascending. |
 | `lane <LANE>` | Cards in one lane. |
 | `card show <ID>` | Show one card. |

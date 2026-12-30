@@ -10,6 +10,7 @@ final readonly class BoardMigrationStep
     public const string REWRITE_CONFIG = 'rewrite-config';
     public const string REWRITE_METADATA = 'rewrite-metadata';
     public const string MOVE_CARD = 'move-card';
+    public const string MOVE_DIRECTORY = 'move-directory';
     public const string REWRITE_CARD = 'rewrite-card';
 
     /**
@@ -17,6 +18,7 @@ final readonly class BoardMigrationStep
      * @param string $source the absolute path of the file as it is now
      * @param string|null $target the absolute path it moves to, or null when it stays
      * @param string|null $content its new content, or null when that stays
+     * @param string|null $original the content the new one was made from
      */
     public function __construct(
         public string $kind,
@@ -26,6 +28,7 @@ final readonly class BoardMigrationStep
         public ?string $target = null,
         public ?string $content = null,
         public ?string $to = null,
+        public ?string $original = null,
     ) {
     }
 

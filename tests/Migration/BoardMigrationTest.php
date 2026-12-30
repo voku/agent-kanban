@@ -6,6 +6,7 @@ namespace voku\AgentKanban\Tests\Migration;
 
 use PHPUnit\Framework\TestCase;
 use voku\AgentKanban\Cli\CliApplication;
+use voku\AgentKanban\Config\BoardConfig;
 use voku\AgentKanban\Domain\CardId;
 use voku\AgentKanban\Exception\ConfigurationException;
 use voku\AgentKanban\Exception\ConflictException;
@@ -64,7 +65,7 @@ final class BoardMigrationTest extends TestCase
 
         $plan = (new BoardMigration())->apply($this->root);
 
-        self::assertSame(['move-card', 'rewrite-metadata'], array_map(static fn ($step): string => $step->kind, $plan->steps));
+        self::assertSame(['rewrite-metadata', 'move-card'], array_map(static fn ($step): string => $step->kind, $plan->steps));
         self::assertSame($this->card('ABC-1'), file_get_contents($this->root . '/todo/cards/ABC-1.md'));
         self::assertFileExists($this->root . '/todo/jira/README.md');
         self::assertStringContainsString('`todo/cards/*.md`', (string) file_get_contents($this->root . '/todo/board.md'));
@@ -164,6 +165,124 @@ final class BoardMigrationTest extends TestCase
         (new BoardMigration())->apply($this->root);
 
         self::assertSame("# T\n\n- **Lane:** BACKLOG\n- **Priority:** 1\n- **Status:** x\n", file_get_contents($this->root . '/todo/cards/ABC-1.md'));
+    }
+
+    public function testAFieldIsRecognisedAsTheParserReadsIt(): void
+    {
+        $this->file('todo/board.md', "- **Project prefix:** ABC\n");
+        $this->file('todo/cards/ABC-1.md', "# T\n\n- **Lane:** BACKLOG\n-**Next pull rank :** 3\n- **Status:** x\n");
+        $this->file('todo/cards/ABC-2.md', "# T\n\n- **Lane:** BACKLOG\n- ** Priority:** 1\n-  **Next pull rank:** 3\n- **Status:** x\n");
+        $this->file('todo/cards/ABC-3.md', "# T\n\n- **Lane:** BACKLOG\n* **Next pull rank:** 3\n- **Status:** x\n");
+
+        $plan = (new BoardMigration())->apply($this->root);
+
+        self::assertSame(['todo/cards/ABC-1.md', 'todo/cards/ABC-2.md'], array_map(static fn ($step): string => $step->path, $plan->steps), 'The parser never read a field after "*".');
+        $repository = (new BoardContextResolver())->resolve($this->root)->repository;
+        self::assertSame(3, $repository->load(CardId::fromString('ABC-1'))->priority);
+        self::assertSame(1, $repository->load(CardId::fromString('ABC-2'))->priority);
+    }
+
+    public function testAHeadingInsideTheHandoffStaysThere(): void
+    {
+        $this->file('todo/board.md', "- **Project prefix:** ABC\n");
+        $card = $this->card('ABC-1') . "\n## Handoff / Context\n\nNotes:\n\n#### ABC-1: Example log\n\nContext only.\n";
+        $this->file('todo/cards/ABC-1.md', $card);
+
+        self::assertFalse((new BoardMigration())->plan($this->root)->isNeeded());
+        self::assertStringContainsString('Context only.', (new BoardContextResolver())->resolve($this->root)->repository->load(CardId::fromString('ABC-1'))->handoffNotes);
+    }
+
+    public function testAnOldCardIsRewrittenBeforeItMoves(): void
+    {
+        $this->file('todo/board.md', "- **Project prefix:** ABC\n");
+        $this->file('todo/jira/ABC-1.md', "# T\n\n- **Lane:** BACKLOG\n- **Next pull rank:** 3\n- **Status:** x\n");
+
+        $plan = (new BoardMigration())->apply($this->root);
+
+        self::assertSame(['rewrite-card', 'move-card'], array_map(static fn ($step): string => $step->kind, $plan->steps));
+        self::assertStringContainsString('**Priority:** 3', (string) file_get_contents($this->root . '/todo/cards/ABC-1.md'));
+        self::assertFalse((new BoardMigration())->plan($this->root)->isNeeded());
+    }
+
+    public function testADirectoryThatWasOnlyAFallbackMovesAsAWhole(): void
+    {
+        $this->file('cards/ABC-1.md', "# T\n\n- **Lane:** BACKLOG\n- **Next pull rank:** 3\n- **Status:** x\n");
+        $this->file('cards/ABC-2.md', $this->card('ABC-2'));
+        $this->file('cards/details/ABC-2.png', 'x');
+        $this->file('todo/board.md', "- **Project prefix:** ABC\n- **Source:** `cards/*.md`, not `old/cards/*.md`\n");
+
+        $plan = (new BoardMigration())->apply($this->root);
+
+        self::assertSame(['rewrite-metadata', 'rewrite-card', 'move-directory'], array_map(static fn ($step): string => $step->kind, $plan->steps));
+        self::assertDirectoryDoesNotExist($this->root . '/cards');
+        self::assertFileExists($this->root . '/todo/cards/details/ABC-2.png');
+        self::assertStringContainsString('`todo/cards/*.md`, not `old/cards/*.md`', (string) file_get_contents($this->root . '/todo/board.md'));
+        self::assertSame(2, (new BoardContextResolver())->resolve($this->root)->repository->loadAll()->count());
+        self::assertFalse((new BoardMigration())->plan($this->root)->isNeeded());
+    }
+
+    public function testTwoCardsThatWouldBecomeOneAreAConflict(): void
+    {
+        $this->file('todo/kanban.config.json', (string) json_encode(['boards' => [
+            ['id' => 'a', 'projectPrefix' => 'ABC', 'legacyCardDirectory' => 'old-a'],
+            ['id' => 'b', 'projectPrefix' => 'ABC', 'legacyCardDirectory' => 'old-b'],
+        ]]));
+        $this->file('old-a/ABC-1.md', $this->card('ABC-1'));
+        $this->file('old-b/ABC-1.md', $this->card('ABC-1'));
+
+        self::assertSame(
+            ['old-a/ABC-1.md and old-b/ABC-1.md would both become todo/cards/ABC-1.md; keep one of them.'],
+            (new BoardMigration())->plan($this->root)->conflicts,
+        );
+    }
+
+    public function testNothingIsWrittenThroughASymbolicLinkInThePath(): void
+    {
+        $outside = $this->root . '-outside';
+        mkdir($outside);
+        symlink($outside, $this->root . '/linked');
+        $this->file('todo/kanban.config.json', '{"projectPrefix":"ABC","cardDirectory":"linked/cards","legacyCardDirectory":"todo/jira"}');
+        $this->file('todo/jira/ABC-1.md', $this->card('ABC-1'));
+
+        try {
+            self::assertSame(['linked is a symbolic link; replace it with what it points to.'], (new BoardMigration())->plan($this->root)->conflicts);
+            self::assertSame(['.', '..'], scandir($outside));
+        } finally {
+            rmdir($outside);
+        }
+    }
+
+    public function testARootBehindASymbolicLinkIsMigrated(): void
+    {
+        $this->file('todo/jira/ABC-1.md', $this->card('ABC-1'));
+        $link = $this->root . '-link';
+        symlink($this->root, $link);
+
+        try {
+            (new BoardMigration())->apply($link);
+        } finally {
+            unlink($link);
+        }
+        self::assertFileExists($this->root . '/todo/cards/ABC-1.md');
+    }
+
+    public function testAConfigurationReadDirectlyIsRefusedToo(): void
+    {
+        $this->expectException(ConfigurationException::class);
+        $this->expectExceptionMessage('agent-kanban migrate');
+
+        BoardConfig::fromArray(['projectPrefix' => 'ABC', 'legacyCardDirectory' => 'todo/jira']);
+    }
+
+    public function testTheCommandRefusesABoardSelection(): void
+    {
+        $this->file('todo/jira/ABC-1.md', $this->card('ABC-1'));
+
+        [$exit, $error] = $this->migrate('--board=one');
+
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('every board', is_string($error['message']) ? $error['message'] : '');
+        self::assertFileExists($this->root . '/todo/jira/ABC-1.md');
     }
 
     public function testTheCommandChecksThenMigrates(): void
