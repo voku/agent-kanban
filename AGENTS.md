@@ -20,7 +20,7 @@ This package is a low-level owner and has no runtime dependency on the other `ag
 - Board policy comes from typed/configured rules. Do not infer workflow lifecycle authority from lane/status names.
 - Mutations must remain conflict-aware and must not silently overwrite concurrent edits or invalid board state.
 - JSON/compact projections are derived machine views of the same card/board truth, not a second database or schema owner.
-- Legacy compatibility may be read explicitly, but do not add hidden dual-write or migration behavior without an intentional compatibility decision.
+- Until 1.0 there are no fallbacks for an earlier layout. A change of the on-disk format adds a step to `Migration\BoardMigration` and a check that refuses the old form and names `migrate`. Reading never migrates.
 - Board state may inform orchestration; it does not approve a Contract, authorize code mutation, declare validation success, or close a governed Run.
 
 ## Implementation guidance

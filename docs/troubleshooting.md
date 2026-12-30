@@ -11,8 +11,8 @@ Fix: add one of those, or pass `--config=<path>` / construct
 ## "Card X already exists" on `card create`
 
 `ConflictException`, exit code `3`. A file for that ID already exists in
-either `todo/cards/` or `todo/jira/`. Use `card update` instead, or `card
-show <ID>` to inspect the existing card.
+the card directory. Use `card update` instead, or `card show <ID>` to inspect
+the existing card.
 
 ## "Card X has revision ..., expected ..." on any mutation
 
@@ -38,20 +38,26 @@ claim is stale and you control the claiming policy, have the original actor
 release it, or configure a shorter `--expires` window on future claims so
 stale ones age out. See `docs/concurrency.md`.
 
-## `agent-kanban verify` fails with `source-directory-ambiguity`
+## "This board has the layout of an earlier version"
 
-This is a **warning**, not an error (`isValid()` stays `true` for warnings
-alone) — it fires when both `todo/cards/` and `todo/jira/` exist.
-`todo/cards/` wins in full; `todo/jira/` is ignored. Migrate remaining cards
-out of `todo/jira/` and remove the directory to clear the warning, at your
-own pace.
+`ConfigurationException`, exit code `5`. The board was written by an earlier
+0.x version. `agent-kanban migrate --check` lists what has to change;
+`agent-kanban migrate` changes it. Review the result and commit it.
+
+`migrate` changes nothing while there is a conflict (exit code `3`), for example
+a card that exists in the old and in the new directory. Decide which file is
+right, delete the other one, and run it again.
+
+## "The card uses the notation of 0.1"
+
+`ValidationException`. The same command fixes it: `agent-kanban migrate`. See
+the end of `docs/card-format.md`.
 
 ## `agent-kanban verify` fails with `board-metadata-inconsistency`
 
 Either `todo/board.md`'s `Project prefix` doesn't match your configured
 `projectPrefix`, or `TODO.md` doesn't reference the active card directory
-(`todo/cards/` or `todo/jira/`, whichever is resolved). Fix whichever file
-is out of date — see `docs/card-format.md` for `todo/board.md`'s format.
+(`todo/cards/` by default). Fix whichever file is out of date — see `docs/card-format.md` for `todo/board.md`'s format.
 
 ## A card file fails to parse ("Duplicate metadata field ...", "Invalid card ID ...")
 

@@ -14,8 +14,7 @@ rather than filing a public issue, if the report includes exploit details.
   (`Domain\Lane`, `Domain\CardStatus`). No user-supplied string is
   concatenated into a path without going through one of these validators
   first. `Config\BoardConfig` additionally rejects a configured
-  `cardDirectory`, `legacyCardDirectory`, or `archiveDirectory` that is
-  absolute, contains a `..`/`.`/empty path component, a backslash, or a NUL
+  `cardDirectory` or `archiveDirectory` that is absolute, contains a `..`/`.`/empty path component, a backslash, or a NUL
   byte — a malicious or malformed `kanban.config.json` cannot point the
   repository outside the board root. `MarkdownCardRepository` also refuses
   any resolved path that would escape the board root.

@@ -36,7 +36,6 @@ final class BoardConfigPathTest extends TestCase
         $config = new BoardConfig(
             'ABC',
             cardDirectory: 'var/agent/cards',
-            legacyCardDirectory: 'var/agent/legacy',
             archiveDirectory: 'var/agent/archive',
         );
 

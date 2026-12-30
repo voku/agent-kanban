@@ -1,18 +1,15 @@
 # Compatibility
 
-- Below the board root, `todo/cards/` (preferred) and `todo/jira/` (legacy) are
-  both read; `todo/cards/` wins in full when both exist. Existing 0.x card
-  files, including the legacy `Fit` and `Next pull rank` fields, keep parsing
-  without migration.
-- Reading a card file never silently rewrites it into a new format.
-- Since 0.3.0 the standalone CLI defaults to `<cwd>/.agent-loop` instead of
-  `<cwd>`. There is no fallback to the old location; move `todo/` once or pass
-  `--root`. See [`UPGRADING.md`](../UPGRADING.md).
-- The pre-1.0 `TodoBoardSource`/`TodoBoardVerifier`/`TodoBoardCli` PHP classes
-  and their generated-Markdown-based CLI are **removed**, not deprecated. This
-  project has one known consumer (`voku/agent-loop`) and the maintainer chose a
-  clean break. `UPGRADING.md` lists the direct replacement for each removed
-  class and CLI command.
+Until 1.0 a breaking change needs no deprecation period. There are no fallbacks
+for an earlier layout: this version reads the current one, and refuses the rest
+with a message that names the command to run.
 
-The card-level rules are in
-[`card-format.md`](card-format.md#backward-compatibility-with-0x-cards).
+- **On-disk data** is brought along by `agent-kanban migrate`. `BoardMigration`
+  is the only code that knows an earlier layout. A change of the on-disk format
+  adds its step there, together with the check that refuses the old form.
+- **The check is automatic.** Every command resolves the board through
+  `BoardContextResolver`, which refuses a board of an earlier version (exit code
+  5). `migrate --check` lists the steps and changes nothing.
+- **Reading never writes.** Only `migrate` migrates.
+- **PHP classes and CLI commands** that were replaced are removed, not
+  deprecated. [`UPGRADING.md`](../UPGRADING.md) names each replacement.

@@ -45,23 +45,7 @@ final class MarkdownCardRepository
 
     public function resolveCardDirectory(): ?string
     {
-        if (is_dir($this->absolutePath($this->config->cardDirectory))) {
-            return $this->config->cardDirectory;
-        }
-
-        if (is_dir($this->absolutePath($this->config->legacyCardDirectory))) {
-            return $this->config->legacyCardDirectory;
-        }
-
-        if ($this->config->cardDirectory === BoardConfig::PREFERRED_CARD_DIRECTORY && is_dir($this->absolutePath('cards'))) {
-            return 'cards';
-        }
-
-        if ($this->config->legacyCardDirectory === BoardConfig::LEGACY_CARD_DIRECTORY && is_dir($this->absolutePath('jira'))) {
-            return 'jira';
-        }
-
-        return null;
+        return is_dir($this->absolutePath($this->config->cardDirectory)) ? $this->config->cardDirectory : null;
     }
 
     public function directoryForNewCard(): string
@@ -207,22 +191,13 @@ final class MarkdownCardRepository
 
     public function findExistingPath(CardId $id): ?string
     {
-        $directories = $this->config->cardDirectory === $this->config->legacyCardDirectory
-            ? [$this->config->cardDirectory]
-            : [$this->config->cardDirectory, $this->config->legacyCardDirectory];
+        $candidate = $this->pathForNewCard($id);
 
-        foreach ($directories as $directory) {
-            $candidate = $this->absolutePath($directory . '/' . $id->toString() . '.md');
-            if (is_file($candidate) && !is_link($candidate)) {
-                return $candidate;
-            }
-        }
-
-        return null;
+        return is_file($candidate) && !is_link($candidate) ? $candidate : null;
     }
 
     /**
-     * Whether the identity is already taken by a live card (active or legacy directory) or by an
+     * Whether the identity is already taken by a live card or by an
      * archived one. Archived cards keep their ID: reusing it would make `verify` report an
      * `archive-conflict` only after the damage is done.
      */

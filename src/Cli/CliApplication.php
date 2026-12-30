@@ -31,6 +31,7 @@ use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
 use voku\AgentKanban\ExternalIssue\ExternalIssueUpdateEntry;
 use voku\AgentKanban\ExternalIssue\ExternalIssueUpdateOptions;
 use voku\AgentKanban\ExternalIssue\ExternalIssueUpdateState;
+use voku\AgentKanban\Migration\BoardMigration;
 use voku\AgentKanban\Mutation\CardMutationService;
 use voku\AgentKanban\Mutation\MutationResult;
 use voku\AgentKanban\Query\BoardQueryService;
@@ -138,6 +139,9 @@ final class CliApplication
             $command = $positional[0] ?? '';
 
             $output = OutputOptions::fromArgs($parsed);
+            if ($command === 'migrate') {
+                return $this->cmdMigrate($parsed, $output);
+            }
             $boardId = ArgvParser::stringOption($parsed, 'board');
             $context = $this->contextFactory->create(
                 $this->defaultRootPath,
@@ -164,6 +168,49 @@ final class CliApplication
         } catch (AgentKanbanException $exception) {
             return $this->reportError($exception, $output ?? OutputOptions::errorFallbackFromTokens($tokens));
         }
+    }
+
+    /**
+     * Runs before any board is resolved: a board that needs this command cannot be.
+     *
+     * @param ParsedArgs $parsed
+     */
+    private function cmdMigrate(array $parsed, OutputOptions $output): int
+    {
+        $this->assertAllowedOptions($parsed, ['check'], 'migrate');
+        $root = ArgvParser::stringOption($parsed, 'root');
+        $root = $root === null ? $this->defaultRootPath : ($root === '/' ? '/' : rtrim($root, '/'));
+        $config = ArgvParser::stringOption($parsed, 'config');
+        if ($config !== null && !is_file($config)) {
+            throw new ConfigurationException(sprintf('Config file not found: %s', $config), configPath: $config);
+        }
+        $check = ArgvParser::boolOption($parsed, 'check');
+        $migration = new BoardMigration();
+        $plan = $check ? $migration->plan($root, $config) : $migration->apply($root, $config);
+
+        if ($output->isJson()) {
+            echo (new JsonBoardRenderer())->encode([
+                'schemaVersion' => JsonBoardRenderer::SCHEMA_VERSION,
+                'type' => 'board-migration',
+                'generatedAt' => (new DateTimeImmutable())->format('Y-m-d\TH:i:sP'),
+                'applied' => !$check && $plan->isNeeded(),
+                ...$plan->toArray(),
+            ], $output->compact);
+        } else {
+            foreach ($plan->steps as $step) {
+                echo $this->sanitizeForOutput(sprintf('%s: %s%s (%s)', $step->kind, $step->path, $step->to === null ? '' : ' -> ' . $step->to, $step->reason)) . "\n";
+            }
+            foreach ($plan->conflicts as $conflict) {
+                echo 'CONFLICT: ' . $this->sanitizeForOutput($conflict) . "\n";
+            }
+            echo match (true) {
+                !$plan->isNeeded() => "The board is current; nothing to migrate.\n",
+                $check => "Nothing was changed. Run the command without --check to migrate the board.\n",
+                default => "The board was migrated. Review the changed files and commit them.\n",
+            };
+        }
+
+        return $check && $plan->isNeeded() ? self::EXIT_VERIFICATION_FAILED : self::EXIT_OK;
     }
 
     private function cmdUnknown(string $command): int
@@ -609,7 +656,7 @@ final class CliApplication
     /** @param string $directory the resolved directory, so that no symbolic link hides where a file lands */
     private function assertPrivateLocation(BoardContext $context, string $directory, string $file): void
     {
-        foreach ([$context->config->cardDirectory, $context->config->legacyCardDirectory, $context->config->archiveDirectory] as $boardDirectory) {
+        foreach ([$context->config->cardDirectory, $context->config->archiveDirectory] as $boardDirectory) {
             $boardPath = $boardDirectory === null ? false : realpath($context->rootPath . '/' . $boardDirectory);
             if ($boardPath !== false && str_starts_with($directory . '/', $boardPath . '/')) {
                 throw new ValidationException('The output must not be inside the board\'s card or archive directory.', field: 'output');
@@ -957,9 +1004,6 @@ final class CliApplication
 
     private function buildVerificationContext(BoardContext $context): BoardVerificationContext
     {
-        $preferredExists = is_dir($context->rootPath . '/' . $context->config->cardDirectory);
-        $legacyExists = is_dir($context->rootPath . '/' . $context->config->legacyCardDirectory);
-
         $archivedCardIds = [];
         if ($context->config->archiveDirectory !== null) {
             $files = glob($context->rootPath . '/' . $context->config->archiveDirectory . '/*.md') ?: [];
@@ -979,7 +1023,6 @@ final class CliApplication
                     if ($other->config->id !== $context->config->id && $other->config->projectPrefix !== $context->config->projectPrefix) {
                         $otherPrefixes[] = $other->config->projectPrefix;
                         $otherDirectories[] = $other->config->cardDirectory;
-                        $otherDirectories[] = $other->config->legacyCardDirectory;
                     }
                 }
             }
@@ -1036,7 +1079,6 @@ final class CliApplication
 
         return new BoardVerificationContext(
             archivedCardIds: $archivedCardIds,
-            bothCardDirectoriesExist: $preferredExists && $legacyExists,
             boardMetadata: $boardMetadata,
             indexContent: $indexContent === false ? null : $indexContent,
             cardDirectory: $context->repository->resolveCardDirectory(),
@@ -1179,6 +1221,8 @@ final class CliApplication
               summary                             Board summary (lane counts, WIP health).
               render [filters]                    Render lanes with optional filters.
               verify                              Verify board integrity; see docs/cli.md for exit codes.
+              migrate [--check]                   Bring a board of an earlier version to the current layout.
+                                                  --check changes nothing and exits 4 when that is needed.
               next-pull                           Cards with a configured pull priority, ranked.
               lane <LANE>                         Cards in one lane.
               card show <ID>                      Show one card.

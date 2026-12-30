@@ -11,4 +11,4 @@
 - **Next:** Next action
 - **Validation:** Test command
 - **Wave:** Wave 1
-- **Next pull rank:** 0
+- **Priority:** 0

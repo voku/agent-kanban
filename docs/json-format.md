@@ -29,6 +29,7 @@ credentials of any kind.
 | `card` | `agent-kanban card show --format=json`, `JsonBoardRenderer::cardToEnvelope()` |
 | `card-list` | `agent-kanban render/lane/next-pull --format=json`, `JsonBoardRenderer::cardsToEnvelope()` |
 | `verification-report` | `agent-kanban verify --format=json`, `JsonBoardRenderer::verificationReportToArray()` |
+| `board-migration` | `agent-kanban migrate --format=json`: `needed`, `applied`, `steps` (`{kind, path, to, reason}`; `kind` is `move-card`, `rewrite-card`, `rewrite-metadata` or `rewrite-config`) and `conflicts` |
 | `mutation-result` | `agent-kanban card create/update/move/claim/release/archive/restore --format=json` |
 | `external-issue-drift` | `agent-kanban external-sync --format=json` |
 | `external-issue-update` | `agent-kanban external-update --format=json`; each entry has `state` `noted`, `planned`, `applied` or `refused` |
@@ -166,8 +167,7 @@ option reference.
 `missing-task-brief`, `invalid-timestamp`, `malformed-metadata`,
 `duplicate-metadata-field`, `invalid-wip-count`, `invalid-claim`,
 `invalid-transition-state`, `board-metadata-inconsistency`,
-`stale-format-version`, `incompatible-format-version`, `archive-conflict`,
-`source-directory-ambiguity`. `severity` is `error` or `warning`;
+`stale-format-version`, `incompatible-format-version`, `archive-conflict`. `severity` is `error` or `warning`;
 `isValid` is `true` iff there are zero `error`-severity violations.
 
 ### `mutation-result`

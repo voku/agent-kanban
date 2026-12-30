@@ -17,44 +17,10 @@ final class BoardConfigTest extends TestCase
 
         self::assertSame(['BACKLOG', 'READY', 'DOING', 'VERIFY', 'BLOCKED'], $config->lanes);
         self::assertSame('todo/cards', $config->cardDirectory);
-        self::assertSame('todo/jira', $config->legacyCardDirectory);
         self::assertNull($config->archiveDirectory);
         self::assertSame(1, $config->formatVersion);
         self::assertTrue($config->supportsLane(Lane::fromString('READY')));
         self::assertFalse($config->supportsLane(Lane::fromString('DONE')));
-    }
-
-    public function testExplicitCardDirectoryDoesNotInheritTheGlobalLegacyDefault(): void
-    {
-        // In a multi-board repository `todo/jira` is another board's directory.
-        // Inheriting it made a board whose own directory was missing silently
-        // resolve to, verify and write that other board's cards.
-        $config = BoardConfig::fromArray([
-            'projectPrefix' => 'FOL',
-            'cardDirectory' => 'todo/followups',
-        ]);
-
-        self::assertSame('todo/followups', $config->cardDirectory);
-        self::assertSame('todo/followups', $config->legacyCardDirectory);
-    }
-
-    public function testAnExplicitLegacyDirectoryIsStillHonored(): void
-    {
-        $config = BoardConfig::fromArray([
-            'projectPrefix' => 'FOL',
-            'cardDirectory' => 'todo/followups',
-            'legacyCardDirectory' => 'todo/old-followups',
-        ]);
-
-        self::assertSame('todo/old-followups', $config->legacyCardDirectory);
-    }
-
-    public function testConventionalBoardKeepsTheLegacyMigrationFallback(): void
-    {
-        $config = BoardConfig::fromArray(['projectPrefix' => 'ABC']);
-
-        self::assertSame('todo/cards', $config->cardDirectory);
-        self::assertSame('todo/jira', $config->legacyCardDirectory);
     }
 
     public function testFromArrayHonorsOverrides(): void

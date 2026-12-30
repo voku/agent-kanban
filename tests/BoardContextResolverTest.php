@@ -106,16 +106,6 @@ final class BoardContextResolverTest extends TestCase
         self::assertSame('XYZ', $context->config->projectPrefix);
     }
 
-    public function testFallsBackToFlatExistingCardPrefix(): void
-    {
-        mkdir($this->root . '/cards', 0o777, true);
-        file_put_contents($this->root . '/cards/flat-99.md', "# placeholder\n");
-
-        $context = (new BoardContextResolver())->resolve($this->root);
-
-        self::assertSame('FLAT', $context->config->projectPrefix);
-    }
-
     public function testOptionalResolutionReturnsNullWhenNoBoardEvidenceExists(): void
     {
         $context = (new BoardContextResolver())->resolveOptional($this->root);
