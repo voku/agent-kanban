@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## 0.6.3 - 2026-12-30
+
 ### Added
 
 - `render --archived` lists the archived cards of a board with the disposition and the name each was archived with; `MarkdownCardRepository::loadArchived()` and `JsonBoardRenderer::archivedCardsToEnvelope()` do the same in PHP. Until now an archived card could only be restored by someone who knew its id.
