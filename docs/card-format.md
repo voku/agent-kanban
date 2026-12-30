@@ -136,7 +136,7 @@ the recognized fields, in the order first seen.
 ### Sections
 
 - `## Handoff / Context` — free-form Markdown body -> `handoffNotes`.
-- `## Agent Task Brief` — free-form Markdown body -> `taskBrief`.
+- `## Agent Task Brief` — free-form Markdown body -> `taskBrief`. Headings inside it start at `### `; a write with a `## ` line in this or the handoff text is refused.
 - Any other `##` section is preserved verbatim as a trailing block
   (`Card::$extraSectionsRaw`) and re-emitted unchanged after the recognized
   sections. Nothing below the title is ever silently dropped.

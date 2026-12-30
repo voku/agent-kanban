@@ -57,6 +57,7 @@ final class CardMutationService
         if (!$this->config->supportsLane($lane)) {
             throw new ValidationException(sprintf('Unsupported lane "%s".', $lane), field: 'lane', cardId: $id->toString());
         }
+        $this->assertStaysInItsSection($id, ['taskBrief' => $taskBrief]);
         if ($this->repository->isIdentityOccupied($id)) {
             throw new ConflictException(
                 sprintf('Card ID %s is already taken by an active or archived card.', $id),
@@ -105,6 +106,11 @@ final class CardMutationService
         return new MutationResult('create', $card, null, $revision, $dryRun, [], ['*'], $now);
     }
 
+    /**
+     * Changes the fields that are given; null leaves a field as it is.
+     *
+     * @param list<string> $clear fields to empty, every optional one except title and status
+     */
     public function update(
         CardId $id,
         ?string $title = null,
@@ -120,7 +126,30 @@ final class CardMutationService
         ?string $handoffNotes = null,
         ?CardRevision $expectedRevision = null,
         bool $dryRun = false,
+        array $clear = [],
     ): MutationResult {
+        $given = [
+            'domain' => $domain, 'assignee' => $assignee, 'summary' => $summary, 'nextAction' => $nextAction,
+            'validation' => $validation, 'priority' => $priority, 'wave' => $wave, 'taskBrief' => $taskBrief,
+            'handoffNotes' => $handoffNotes,
+        ];
+        foreach ($clear as $field) {
+            if (!array_key_exists($field, $given)) {
+                throw new ValidationException(sprintf('The card field "%s" cannot be cleared.', $field), field: $field, cardId: $id->toString());
+            }
+            if ($given[$field] !== null) {
+                throw new ValidationException(sprintf('The card field "%s" is both set and cleared.', $field), field: $field, cardId: $id->toString());
+            }
+        }
+        $cleared = static fn (string $field): bool => in_array($field, $clear, true);
+        $summary = $cleared('summary') ? '' : $summary;
+        $nextAction = $cleared('nextAction') ? '' : $nextAction;
+        $validation = $cleared('validation') ? '' : $validation;
+        $wave = $cleared('wave') ? '' : $wave;
+        $taskBrief = $cleared('taskBrief') ? '' : $taskBrief;
+        $handoffNotes = $cleared('handoffNotes') ? '' : $handoffNotes;
+
+        $this->assertStaysInItsSection($id, ['taskBrief' => $taskBrief, 'handoffNotes' => $handoffNotes]);
         [$current, $currentRevision] = $this->loadCurrent($id);
         $this->assertRevision($id, $currentRevision, $expectedRevision);
 
@@ -136,6 +165,11 @@ final class CardMutationService
         $this->recordChange($changed, 'wave', $wave, $current->wave);
         $this->recordChange($changed, 'taskBrief', $taskBrief, $current->taskBrief);
         $this->recordChange($changed, 'handoffNotes', $handoffNotes, $current->handoffNotes);
+        foreach (['domain' => $current->domain, 'assignee' => $current->assignee, 'priority' => $current->priority] as $field => $value) {
+            if ($cleared($field) && $value !== null) {
+                $changed[] = $field;
+            }
+        }
 
         $now = new DateTimeImmutable();
         $updated = $current->with(
@@ -151,6 +185,9 @@ final class CardMutationService
             wave: $wave,
             taskBrief: $taskBrief,
             handoffNotes: $handoffNotes,
+            clearDomain: $cleared('domain'),
+            clearAssignee: $cleared('assignee'),
+            clearPriority: $cleared('priority'),
         );
 
         return $this->writeUpdatedCard('update', $current, $updated, $currentRevision, $dryRun, [], $changed, $now);
@@ -170,6 +207,7 @@ final class CardMutationService
         ?string $summary = null,
         ?string $taskBrief = null,
     ): MutationResult {
+        $this->assertStaysInItsSection($id, ['taskBrief' => $taskBrief]);
         $actor = $this->attributionName($actor, 'actor');
         [$current, $currentRevision] = $this->loadCurrent($id);
         $this->assertRevision($id, $currentRevision, $expectedRevision);
@@ -607,6 +645,24 @@ final class CardMutationService
             revision: $revision,
             sourceFile: $this->relativePath($sourceFile),
         );
+    }
+
+    /**
+     * A line `## …` starts the next section of the card file, so a text that holds one would come back cut off.
+     *
+     * @param array<string, string|null> $texts
+     */
+    private function assertStaysInItsSection(CardId $id, array $texts): void
+    {
+        foreach ($texts as $field => $text) {
+            if ($text !== null && preg_match('/(?:^|\R)(## [^\r\n]*)/', $text, $match) === 1) {
+                throw new ValidationException(
+                    sprintf('The line "%s" would start a new section of the card and cut the text off there. Use "### " for a heading inside the text.', $match[1]),
+                    field: $field,
+                    cardId: $id->toString(),
+                );
+            }
+        }
     }
 
     /** @param list<string> $changed */

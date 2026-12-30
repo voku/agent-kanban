@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- `card update --clear=<field,...>` empties optional fields; `CardMutationService::update()` takes them as `clear:`. Until now a field that was set could not be emptied, because an option without a value is refused.
+
+### Fixed
+
+- A task brief or handoff text with a line that starts with `## ` is refused. That line starts the next section of the card file, so everything from it on was missing from the text the next time the card was read.
+
 ## 0.6.0 - 2026-12-30
 
 ### Added

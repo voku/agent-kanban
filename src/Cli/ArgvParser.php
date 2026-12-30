@@ -19,7 +19,7 @@ final class ArgvParser
         'to', 'actor', 'by', 'expires', 'move-to-doing', 'provider-class', 'query',
         'fields', 'compact', 'board', 'generate-id', 'disposition',
         'full', 'comment', 'attachment', 'output',
-        'apply', 'import-missing', 'refresh-briefs', 'refresh-summaries', 'details-dir', 'check',
+        'apply', 'import-missing', 'refresh-briefs', 'refresh-summaries', 'details-dir', 'check', 'clear',
     ];
 
     /** @var list<string> */

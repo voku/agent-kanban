@@ -123,6 +123,84 @@ final class CardMutationServiceTest extends TestCase
         self::assertSame(5, $result->card->priority);
     }
 
+    public function testUpdateEmptiesTheNamedFields(): void
+    {
+        $root = $this->tempBoard();
+        $service = $this->service($root);
+        $id = CardId::fromString('ABC-1');
+        $service->create($id, Lane::fromString('BACKLOG'), CardStatus::fromString(''), 'Title', 'Summary', taskBrief: 'Brief');
+        $service->update($id, domain: 'shop', assignee: 'ann', nextAction: 'Go', validation: 'true', priority: 5, wave: 'w1', handoffNotes: 'Notes');
+
+        $all = ['domain', 'assignee', 'summary', 'nextAction', 'validation', 'priority', 'wave', 'taskBrief', 'handoffNotes'];
+        $result = $service->update($id, title: 'New title', clear: $all);
+
+        self::assertEqualsCanonicalizing(['title', ...$all], $result->changedFields);
+        $card = $service->update($id)->card;
+        self::assertSame('New title', $card->title);
+        self::assertSame([null, null, null], [$card->domain, $card->assignee, $card->priority]);
+        self::assertSame(['', '', '', '', '', ''], [$card->summary, $card->nextAction, $card->validation, $card->wave, $card->taskBrief, $card->handoffNotes]);
+        self::assertSame([], $service->update($id, clear: $all)->changedFields);
+    }
+
+    /** @return iterable<string, array{array<string, string>, list<string>}> */
+    public static function refusedClears(): iterable
+    {
+        yield 'a title' => [[], ['title']];
+        yield 'an unknown field' => [[], ['nope']];
+        yield 'a field that is also set' => [['summary' => 'x'], ['summary']];
+        yield 'the brief a READY card needs' => [[], ['taskBrief']];
+    }
+
+    /**
+     * @param array<string, string> $set
+     * @param list<string> $clear
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('refusedClears')]
+    public function testARefusedClearWritesNothing(array $set, array $clear): void
+    {
+        $root = $this->tempBoard();
+        $service = $this->service($root);
+        $id = CardId::fromString('ABC-1');
+        $service->create($id, Lane::fromString('READY'), CardStatus::fromString(''), 'Title', 'Summary', taskBrief: 'Brief');
+        $before = $this->readFile($root . '/todo/cards/ABC-1.md');
+
+        try {
+            $service->update($id, summary: $set['summary'] ?? null, clear: $clear);
+            self::fail('Expected ValidationException.');
+        } catch (ValidationException) {
+            self::assertSame($before, $this->readFile($root . '/todo/cards/ABC-1.md'));
+        }
+    }
+
+    public function testATextWithASectionHeadingIsRefusedInsteadOfCutOff(): void
+    {
+        $root = $this->tempBoard();
+        $service = $this->service($root);
+        $id = CardId::fromString('ABC-1');
+        $lane = Lane::fromString('BACKLOG');
+        $status = CardStatus::fromString('');
+        $text = "Intro\n\n### Fine\n\n - ## not at the start\n##no space";
+        $service->create($id, $lane, $status, 'Title', taskBrief: $text);
+        self::assertSame($text, $service->update($id, handoffNotes: $text)->card->taskBrief);
+        $before = $this->readFile($root . '/todo/cards/ABC-1.md');
+
+        foreach ([
+            static fn () => $service->update($id, taskBrief: "Intro\r\n## Details\r\nLost"),
+            static fn () => $service->update($id, handoffNotes: '## Details'),
+            static fn () => $service->move($id, Lane::fromString('READY'), taskBrief: "Intro\n## Details"),
+            static fn () => $service->create(CardId::fromString('ABC-2'), $lane, $status, 'Title', taskBrief: "Intro\n## Details"),
+        ] as $write) {
+            try {
+                $write();
+                self::fail('Expected ValidationException.');
+            } catch (ValidationException $exception) {
+                self::assertStringContainsString('"## Details" would start a new section', $exception->getMessage());
+            }
+        }
+        self::assertSame($before, $this->readFile($root . '/todo/cards/ABC-1.md'));
+        self::assertFileDoesNotExist($root . '/todo/cards/ABC-2.md');
+    }
+
     public function testExpectedRevisionConflict(): void
     {
         $root = $this->tempBoard();
