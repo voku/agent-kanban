@@ -8,11 +8,8 @@ place.
 
 ## File location
 
-- Preferred: `todo/cards/<PREFIX>-<NUMBER>.md`
-- Legacy (still read, never required): `todo/jira/<PREFIX>-<NUMBER>.md`
-- If both directories exist, `todo/cards/` wins in full (legacy files under
-  `todo/jira/` are ignored while `todo/cards/` exists) — see
-  `docs/configuration.md` for the resolution rule and its rationale.
+- `<cardDirectory>/<PREFIX>-<NUMBER>.md`; `cardDirectory` is `todo/cards` unless
+  the board configuration says otherwise (see `docs/configuration.md`).
 - `<PREFIX>` is an uppercase alphanumeric identifier starting with a letter
   (e.g. `ITPNG`, `ABC`). `<NUMBER>` is a positive integer with no leading
   zeros in the canonical form written by `CardSerializer`; a leading-zero
@@ -54,7 +51,7 @@ than the old 63-bit fully random IDs** when many cards share a branch.
 When Git is unavailable, the board is not in a Git repository, or HEAD is
 detached, generation falls back to the existing full-range random 63-bit ID.
 Neither path reads the board's maximum, coordinates across clones, nor
-reuses an ID occupied locally by an active, legacy or archived card: it retries
+reuses an ID occupied locally by an active or archived card: it retries
 up to three times, then fails. An archived card keeps its ID, and explicit
 `card create <ID>` continues to reject duplicates (exit 3). Existing IDs and
 files remain untouched. A human-friendly sequence, if wanted, is a display
@@ -126,7 +123,7 @@ order `CardSerializer` writes them:
 | `Summary` | `summary` | Free text. |
 | `Next` | `nextAction` | Free text. |
 | `Validation` | `validation` | Free text (e.g. a command to run). |
-| `Priority` | `priority` | Integer. Legacy label `Next pull rank` is also read (only consulted when `Priority` is absent); `CardSerializer` always writes `Priority`. Only a value `> 0` counts as an active next-pull candidate (see `BoardQueryService::nextPullCandidates()`); `0` or negative is still stored but never surfaced as a candidate. |
+| `Priority` | `priority` | Integer. Only a value `> 0` counts as an active next-pull candidate (see `BoardQueryService::nextPullCandidates()`); `0` or negative is still stored but never surfaced as a candidate. |
 | `Wave` | `wave` | Free text execution-wave / grouping label. |
 | `Claim` | `claim` | See "Claim encoding" below. |
 | `External issue` | `externalIssue` | `<system>:<key>`, e.g. `jira:ITPNG-123`. |
@@ -134,17 +131,12 @@ order `CardSerializer` writes them:
 
 Any other `- **Label:** value` line is an **extension field**: preserved
 verbatim, keyed by its exact label, and re-emitted by `CardSerializer` after
-the recognized fields, in the order first seen. This is how the legacy `Fit`
-field from 0.x boards round-trips without loss even though it has no
-first-class property in the 1.0 model.
+the recognized fields, in the order first seen.
 
 ### Sections
 
 - `## Handoff / Context` — free-form Markdown body -> `handoffNotes`.
-- `## Agent Task Brief` — free-form Markdown body -> `taskBrief`. If this
-  heading is absent but the body contains a `#### <ID>: ...` heading (the 0.x
-  inline-brief convention), that heading and everything until the next `##`
-  section is read as the brief for backward compatibility.
+- `## Agent Task Brief` — free-form Markdown body -> `taskBrief`.
 - Any other `##` section is preserved verbatim as a trailing block
   (`Card::$extraSectionsRaw`) and re-emitted unchanged after the recognized
   sections. Nothing below the title is ever silently dropped.
@@ -175,7 +167,7 @@ Recognized on read, tried in this order:
 1. ISO-8601 / RFC 3339 with offset (`Y-m-d\TH:i:sP`)
 2. `Y-m-d H:i:s`
 3. `Y-m-d`
-4. `d.m.Y H:i:s` (legacy, seen in existing 0.x fixtures)
+4. `d.m.Y H:i:s`
 5. `d.m.Y`
 
 If none match, the parsed `DateTimeImmutable` is `null` but the **raw text is
@@ -216,6 +208,7 @@ understand.
 | Malformed `Claim` (wrong shape, bad revision hex) | `ValidationException`. |
 | Malformed `External issue` (missing `:`) | `ValidationException`. |
 | Non-numeric `Priority` / `Format version` | `ValidationException`. |
+| The notation of 0.1 (see below) | `ValidationException` naming `agent-kanban migrate`. |
 
 `MarkdownCardRepository::loadAllLenient()` (used by `agent-kanban verify`)
 catches these per file and turns them into structured `Violation`s so one
@@ -223,20 +216,19 @@ malformed card never hides problems in the rest of the board.
 `MarkdownCardRepository::loadAll()` (used by rendering, queries, mutations)
 throws on the first bad card — those code paths assume a valid board.
 
-## Backward compatibility with 0.x cards
+## Cards of 0.1
 
-Every field used by 0.1.0 cards (`Ticket`, `Lane`, `Status`, `Domain`,
-`Assignee`, `Updated`, `Fit`, `Summary`, `Next`, `Validation`, `Wave`,
-`Next pull rank`) still reads correctly:
+Two notations of 0.1 are not read. A card that has one is refused rather than
+shown with a part missing:
 
-- `Fit` has no first-class 1.0 property and round-trips as an extension
-  field.
-- `Next pull rank` is read as a fallback for `Priority`.
-- The legacy `dd.mm.YYYY[ HH:MM:SS]` timestamp format for `Updated` still
-  parses.
-- `todo/jira/` cards without an explicit `## Agent Task Brief` heading still
-  have their `#### <ID>: ...` inline brief recognized.
+- `Next pull rank`, the old name of `Priority`;
+- a brief that starts at a `#### <ID>: ...` heading, with no
+  `## Agent Task Brief` heading.
 
-No 0.x card is ever rewritten as a side effect of being read. Reformatting
-(e.g. canonical timestamp format, canonical field order) only happens when a
-card is explicitly written by a mutation — see `UPGRADING.md`.
+`agent-kanban migrate` rewrites both, in the card and the archive directory, and
+changes nothing else in the file. Every other field of a 0.1 card is read; `Fit`
+is an extension field.
+
+Reading a card never rewrites it. Reformatting (e.g. canonical timestamp format,
+canonical field order) only happens when a card is explicitly written by a
+mutation.

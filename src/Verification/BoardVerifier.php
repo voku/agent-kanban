@@ -272,24 +272,6 @@ final class BoardVerifier
             );
         }
 
-        // A board whose preferred and legacy directories are the same path is not
-        // ambiguous; reporting it produced 'Both "todo/jira" and "todo/jira" exist'.
-        if ($context->bothCardDirectoriesExist
-            && $board->config->cardDirectory !== $board->config->legacyCardDirectory
-        ) {
-            $violations[] = new Violation(
-                ViolationCode::SourceDirectoryAmbiguity,
-                sprintf(
-                    'Both "%s" and "%s" exist; "%s" takes precedence and "%s" is ignored. Consider migrating fully.',
-                    $board->config->cardDirectory,
-                    $board->config->legacyCardDirectory,
-                    $board->config->cardDirectory,
-                    $board->config->legacyCardDirectory,
-                ),
-                Severity::Warning,
-            );
-        }
-
         foreach ($context->archivedCardIds as $archivedId) {
             if ($board->cards->has($archivedId)) {
                 $violations[] = new Violation(

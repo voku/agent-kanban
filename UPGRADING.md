@@ -1,5 +1,41 @@
 # Upgrading
 
+## To 0.6
+
+Run this once per board, look at the result and commit it:
+
+```bash
+vendor/bin/agent-kanban migrate --check   # lists what would change
+vendor/bin/agent-kanban migrate
+```
+
+In an Agent Loop project, `vendor/bin/agent-loop setup migrate` does it together
+with everything else that needs migrating.
+
+Until then every command refuses a board of an earlier version with exit code 5,
+so no board is ever shown with cards missing. If only a single card is old, the
+error is that of an invalid card: exit code 4 from `verify`, 1 from the others.
+A script should run `migrate --check` and not look for exit code 5. The migration
+
+- moves cards from the old card directory (`legacyCardDirectory`, by default
+  `todo/jira/`) into `cardDirectory`, and corrects `Source` in `todo/board.md`;
+- moves a flat `cards/` or `jira/` as a whole, with everything in it, when it was
+  the board's only card directory;
+- removes `legacyCardDirectory` from the configuration;
+- renames `Next pull rank` to `Priority`, and gives a brief that starts at
+  `#### <ID>:` its `## Agent Task Brief` heading, in cards and archived cards.
+
+A card that exists in both directories is a conflict: nothing is changed until
+you have deleted one of the two files. A directory that another board of the
+same configuration uses is left alone. A `cardDirectory` that is called
+`todo/jira` stays valid.
+
+Removed from the PHP API: `BoardConfig::$legacyCardDirectory`,
+`BoardConfig::LEGACY_CARD_DIRECTORY`,
+`BoardVerificationContext::$bothCardDirectoriesExist` and
+`ViolationCode::SourceDirectoryAmbiguity`. `BoardConfig::PREFERRED_CARD_DIRECTORY`
+is now `DEFAULT_CARD_DIRECTORY`.
+
 ## Default workspace moves below `.agent-loop/`
 
 **Breaking:** the standalone `agent-kanban` CLI now uses `<cwd>/.agent-loop`
@@ -28,13 +64,7 @@ commands built on it were removed outright in favor of the typed engine.
 Everything below is a direct, mechanical replacement — there is no gradual
 deprecation window for these classes.
 
-What is **not** breaking: the on-disk board format. `todo/cards/` and
-`todo/jira/` are both still read exactly as before, existing card files
-(bullet-metadata Markdown, including the 0.x-only `Fit` field and legacy
-`Next pull rank` field, and the legacy `dd.mm.YYYY[ HH:MM:SS]` timestamp
-format) parse unchanged, and no card file is ever rewritten as a side effect
-of reading it. If you only ever interacted with boards through card files on
-disk, you have nothing to change beyond the default workspace move above.
+Existing boards: run `agent-kanban migrate`, see [To 0.6](#to-06).
 
 ### Removed PHP classes and their replacements
 
@@ -108,8 +138,7 @@ Command mapping:
 
 ### New card fields are optional, additive
 
-`Created`, `Priority` (with `Next pull rank` still read as a fallback),
-`Claim`, `External issue`, and `Format version` are all new, optional bullet
+`Created`, `Priority`, `Claim`, `External issue`, and `Format version` are all new, optional bullet
 fields. Existing cards without them parse exactly as before (defaults:
 `createdAt` null, `priority` null, `claim` null, `externalIssue` null,
 `formatVersion` 1). See `docs/card-format.md`.
@@ -145,11 +174,3 @@ Project-specific workflow instructions belong to their project or governed
 - If you use Jira sync, write a small `ExternalIssueProvider` adapter (see
   `docs/external-issues.md`) and switch your automation to
   `external-sync --provider-class=...`.
-
-## Format migrations
-
-There is no format migration in this release: the on-disk card format is
-unchanged (still bullet-metadata Markdown, not YAML frontmatter — see
-`docs/card-format.md`'s rationale). If a future release ever changes the
-on-disk format, it will be explicit, reviewable, and opt-in — never a
-silent rewrite triggered by reading an old file.

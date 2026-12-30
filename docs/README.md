@@ -13,7 +13,7 @@ reference material.
 | [`concurrency.md`](concurrency.md) | Revisions, transitions, claims, atomic writes |
 | [`architecture.md`](architecture.md) | Data flow and design |
 | [`boundaries.md`](boundaries.md) | What this package is and is not |
-| [`compatibility.md`](compatibility.md) | Legacy directories, 0.x cards, removed classes |
+| [`compatibility.md`](compatibility.md) | What happens to boards of an earlier version |
 | [`external-issues.md`](external-issues.md) | Optional Jira-style comparison |
 | [`agent-loop-integration.md`](agent-loop-integration.md) | Integrating with `voku/agent-loop` |
 | [`troubleshooting.md`](troubleshooting.md) | Common errors and fixes |

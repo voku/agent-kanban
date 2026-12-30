@@ -27,7 +27,7 @@ final class MarkdownCardRepositoryTest extends TestCase
         $this->tempDirs = [];
     }
 
-    public function testResolveCardDirectoryPrefersCardsOverJira(): void
+    public function testOnlyTheConfiguredDirectoryIsRead(): void
     {
         $root = $this->makeTempBoard();
         mkdir($root . '/todo/cards', 0o777, true);
@@ -40,17 +40,7 @@ final class MarkdownCardRepositoryTest extends TestCase
         self::assertFalse($repository->loadAll()->has('ABC-2'));
     }
 
-    public function testResolveCardDirectoryFallsBackToLegacy(): void
-    {
-        $root = $this->makeTempBoard();
-        mkdir($root . '/todo/jira', 0o777, true);
-        file_put_contents($root . '/todo/jira/ABC-1.md', $this->minimalCard('ABC-1', 'READY'));
-        $repository = new MarkdownCardRepository($root, BoardConfig::default('ABC'));
-        self::assertSame('todo/jira', $repository->resolveCardDirectory());
-        self::assertTrue($repository->loadAll()->has('ABC-1'));
-    }
-
-    public function testResolveCardDirectoryNullWhenNeitherExists(): void
+    public function testResolveCardDirectoryIsNullWhenItDoesNotExist(): void
     {
         $root = $this->makeTempBoard();
         $repository = new MarkdownCardRepository($root, BoardConfig::default('ABC'));

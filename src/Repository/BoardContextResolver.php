@@ -6,6 +6,7 @@ namespace voku\AgentKanban\Repository;
 
 use voku\AgentKanban\Config\BoardConfig;
 use voku\AgentKanban\Exception\ConfigurationException;
+use voku\AgentKanban\Migration\BoardMigration;
 
 /**
  * Resolves the board root/configuration contract for embedding consumers.
@@ -16,6 +17,21 @@ use voku\AgentKanban\Exception\ConfigurationException;
 final readonly class BoardContextResolver
 {
     private const string DEFAULT_CONFIG_FILE = 'todo/kanban.config.json';
+
+    /** The configuration file of a board: the given one, else the first conventional one that exists. */
+    public static function configPath(string $rootPath, ?string $configOption = null): ?string
+    {
+        if ($configOption !== null) {
+            return is_file($configOption) ? $configOption : null;
+        }
+        foreach ([self::DEFAULT_CONFIG_FILE, 'kanban.config.json'] as $file) {
+            if (is_file($rootPath . '/' . $file)) {
+                return $rootPath . '/' . $file;
+            }
+        }
+
+        return null;
+    }
 
     public function resolve(
         string $defaultRootPath,
@@ -106,18 +122,11 @@ final readonly class BoardContextResolver
      */
     private function resolveAllConfigs(string $rootPath, ?string $configOption): array
     {
-        if ($configOption !== null) {
-            return BoardConfig::multiFromJsonFile($configOption)['boards'];
-        }
+        (new BoardMigration())->assertCurrent($rootPath, $configOption);
 
-        $conventionalPath = $rootPath . '/' . self::DEFAULT_CONFIG_FILE;
-        if (is_file($conventionalPath)) {
-            return BoardConfig::multiFromJsonFile($conventionalPath)['boards'];
-        }
-
-        $directPath = $rootPath . '/kanban.config.json';
-        if (is_file($directPath)) {
-            return BoardConfig::multiFromJsonFile($directPath)['boards'];
+        $configPath = $configOption ?? self::configPath($rootPath);
+        if ($configPath !== null) {
+            return BoardConfig::multiFromJsonFile($configPath)['boards'];
         }
 
         $single = $this->resolveConfig($rootPath, null, null);
@@ -153,29 +162,14 @@ final readonly class BoardContextResolver
         ?string $configOption,
         ?string $boardId = null,
     ): ?array {
-        if ($configOption !== null) {
-            return [
-                'config' => BoardConfig::fromJsonFile($configOption, $boardId),
-                'mode' => BoardConfigurationMode::JSON,
-                'source_path' => $configOption,
-            ];
-        }
+        (new BoardMigration())->assertCurrent($rootPath, $configOption);
 
-        $conventionalPath = $rootPath . '/' . self::DEFAULT_CONFIG_FILE;
-        if (is_file($conventionalPath)) {
+        $configPath = $configOption ?? self::configPath($rootPath);
+        if ($configPath !== null) {
             return [
-                'config' => BoardConfig::fromJsonFile($conventionalPath, $boardId),
+                'config' => BoardConfig::fromJsonFile($configPath, $boardId),
                 'mode' => BoardConfigurationMode::JSON,
-                'source_path' => $conventionalPath,
-            ];
-        }
-
-        $directPath = $rootPath . '/kanban.config.json';
-        if (is_file($directPath)) {
-            return [
-                'config' => BoardConfig::fromJsonFile($directPath, $boardId),
-                'mode' => BoardConfigurationMode::JSON,
-                'source_path' => $directPath,
+                'source_path' => $configPath,
             ];
         }
 

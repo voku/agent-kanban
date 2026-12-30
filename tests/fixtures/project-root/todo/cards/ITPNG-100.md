@@ -11,7 +11,7 @@
 - **Next:** Next action
 - **Validation:** Test command
 - **Wave:** Wave 1
-- **Next pull rank:** 1
+- **Priority:** 1
 
 ## Agent Task Brief
 #### ITPNG-100: Ready Task Brief

@@ -147,14 +147,6 @@ final class CardParserTest extends TestCase
         self::assertSame($raw, $card->updatedAtRaw);
     }
 
-    public function testLegacyInlineBriefFallback(): void
-    {
-        $content = "# ABC-1: Title\n\n- **Ticket:** ABC-1\n- **Lane:** READY\n\n#### ABC-1: Title\nInline brief body.\n";
-        $card = $this->parser->parse($content, 'ABC-1.md');
-
-        self::assertStringContainsString('Inline brief body.', $card->taskBrief);
-    }
-
     public function testUnknownSectionsRoundTripViaExtraSections(): void
     {
         $content = "# ABC-1: X\n\n- **Ticket:** ABC-1\n- **Lane:** READY\n\n## Notes\nExtra section body.\n";
@@ -197,22 +189,6 @@ final class CardParserTest extends TestCase
         $content = "# ABC-1: X\n\n- **Ticket:** ABC-1\n- **Lane:** READY\n- **External issue:** no-colon\n";
         $this->expectException(ValidationException::class);
         $this->parser->parse($content, 'ABC-1.md');
-    }
-
-    public function testLegacyNextPullRankIsFallbackForPriority(): void
-    {
-        $content = "# ABC-1: X\n\n- **Ticket:** ABC-1\n- **Lane:** READY\n- **Next pull rank:** 2\n";
-        $card = $this->parser->parse($content, 'ABC-1.md');
-
-        self::assertSame(2, $card->priority);
-    }
-
-    public function testExplicitPriorityWinsOverLegacyRank(): void
-    {
-        $content = "# ABC-1: X\n\n- **Ticket:** ABC-1\n- **Lane:** READY\n- **Priority:** 5\n- **Next pull rank:** 2\n";
-        $card = $this->parser->parse($content, 'ABC-1.md');
-
-        self::assertSame(5, $card->priority);
     }
 
     public function testNormalizesCrlfNewlines(): void

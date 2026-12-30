@@ -17,6 +17,7 @@ class itself contains no board logic.
 | `summary` | Lane counts and WIP health. |
 | `render [filters]` | Render lanes with optional filters (see below). |
 | `verify` | Verify board integrity; see exit codes below. |
+| `migrate [--check]` | Bring a board of an earlier version to the current layout: one card directory, no `legacyCardDirectory` setting, cards in the current notation. `--check` lists the steps, changes nothing and exits `4` when there are any. Nothing is changed while there is a conflict (exit `3`). It covers every board of the configuration, so `--board` is refused. Every other command refuses an old layout (exit `5`) and an old card (exit `4` from `verify`, `1` otherwise). |
 | `next-pull` | Cards with a configured pull priority `> 0`, ranked ascending. |
 | `lane <LANE>` | Cards in one lane. |
 | `card show <ID>` | Show one card. |
@@ -140,8 +141,8 @@ trace.
 | `1` | Usage or validation error (bad arguments, disallowed transition, malformed input). |
 | `2` | Requested card (or archived card) not found. |
 | `3` | Conflict: stale `--expected-revision`, or a claim held by someone else, or `external-update` could not make every change. |
-| `4` | `verify` found at least one error-level violation. |
-| `5` | Configuration error (e.g. project prefix could not be resolved, missing `archiveDirectory`). |
+| `4` | `verify` found at least one error-level violation, or `migrate --check` found something to migrate. |
+| `5` | Configuration error (e.g. project prefix could not be resolved, missing `archiveDirectory`), or a board of an earlier version that needs `migrate`. |
 | `6` | An external issue provider failed, or an attachment was refused (not accessible, too large, unsupported type). |
 
 `help`, `--help`, and `-h` always exit `0`. Data output always goes to

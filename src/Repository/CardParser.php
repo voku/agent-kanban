@@ -13,6 +13,8 @@ use voku\AgentKanban\Domain\Claim;
 use voku\AgentKanban\Domain\ExternalIssueRef;
 use voku\AgentKanban\Domain\Lane;
 use voku\AgentKanban\Exception\ValidationException;
+use voku\AgentKanban\Migration\BoardMigration;
+use voku\AgentKanban\Migration\CardUpgrade;
 
 /**
  * Parses one card file's raw content into an immutable {@see Card}.
@@ -27,7 +29,7 @@ final class CardParser
 {
     private const array RECOGNIZED_LABELS = [
         'Ticket', 'Lane', 'Status', 'Domain', 'Assignee', 'Created', 'Updated',
-        'Summary', 'Next', 'Validation', 'Priority', 'Next pull rank', 'Wave',
+        'Summary', 'Next', 'Validation', 'Priority', 'Wave',
         'Claim', 'External issue', 'Format version',
     ];
 
@@ -62,6 +64,13 @@ final class CardParser
         $body = implode("\n", array_slice($lines, $metadataEndIndex));
 
         $id = $this->resolveId($metadata, $fallbackIdFromFilename, $sourceFile);
+        if (CardUpgrade::upgrade($normalized, $id->toString()) !== $normalized) {
+            throw new ValidationException(
+                'The card uses the notation of 0.1. ' . BoardMigration::HINT,
+                cardId: $id->toString(),
+                cardFile: $sourceFile,
+            );
+        }
         if ($title === null) {
             $title = $id->toString();
         }
@@ -79,7 +88,7 @@ final class CardParser
         $externalIssue = $this->parseExternalIssue($metadata['External issue'] ?? null, $sourceFile);
         $formatVersion = $this->parseFormatVersion($metadata['Format version'] ?? null, $sourceFile);
 
-        [$handoffNotes, $taskBrief, $extraSectionsRaw] = $this->parseSections($body, $id, $normalized);
+        [$handoffNotes, $taskBrief, $extraSectionsRaw] = $this->parseSections($body);
 
         $extensionFields = [];
         foreach ($metadata as $label => $value) {
@@ -227,7 +236,7 @@ final class CardParser
      */
     private function parsePriority(array $metadata, string $sourceFile): ?int
     {
-        $raw = $metadata['Priority'] ?? $metadata['Next pull rank'] ?? null;
+        $raw = $metadata['Priority'] ?? null;
         if ($raw === null || trim($raw) === '' || trim($raw) === '-') {
             return null;
         }
@@ -332,13 +341,12 @@ final class CardParser
     /**
      * @return array{0: string, 1: string, 2: string}
      */
-    private function parseSections(string $body, CardId $id, string $fullContent): array
+    private function parseSections(string $body): array
     {
         $blocks = $this->splitIntoSections($body);
         $handoffNotes = '';
         $taskBrief = '';
         $extraBlocks = [];
-        $foundBrief = false;
 
         foreach ($blocks as $block) {
             if ($block['heading'] === 'Handoff / Context') {
@@ -349,19 +357,11 @@ final class CardParser
 
             if ($block['heading'] === 'Agent Task Brief') {
                 $taskBrief = trim($block['body']);
-                $foundBrief = true;
 
                 continue;
             }
 
             $extraBlocks[] = trim($block['raw']);
-        }
-
-        if (!$foundBrief) {
-            $legacyBrief = $this->extractLegacyInlineBrief($fullContent, $id);
-            if ($legacyBrief !== null) {
-                $taskBrief = $legacyBrief;
-            }
         }
 
         return [$handoffNotes, $taskBrief, implode("\n\n", array_filter($extraBlocks, static fn (string $b): bool => $b !== ''))];
@@ -416,19 +416,5 @@ final class CardParser
             'body'    => implode("\n", $lines),
             'raw'     => implode("\n", array_merge(['## ' . $heading], $lines)),
         ];
-    }
-
-    private function extractLegacyInlineBrief(string $body, CardId $id): ?string
-    {
-        $pattern = '/^####\s*' . preg_quote($id->toString(), '/') . ':.*$/m';
-        if (preg_match($pattern, $body, $matches, PREG_OFFSET_CAPTURE) !== 1) {
-            return null;
-        }
-
-        $offset = (int) $matches[0][1];
-        $next = strpos($body, "\n## ", $offset);
-        $end = $next === false ? strlen($body) : $next;
-
-        return trim(substr($body, $offset, $end - $offset));
     }
 }

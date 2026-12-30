@@ -11,8 +11,7 @@ package originally shipped with.
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `projectPrefix` | `string` | *(required)* | Uppercase alphanumeric identifier, e.g. `ITPNG`. |
-| `cardDirectory` | `string` | `todo/cards` | Preferred card directory. |
-| `legacyCardDirectory` | `string` | `todo/jira` | Legacy card directory, still read for compatibility. |
+| `cardDirectory` | `string` | `todo/cards` | The directory the cards are in. |
 | `archiveDirectory` | `?string` | `null` | Where `card archive` moves a card file. Archiving is disabled until this is set. |
 | `lanes` | `list<string>` | `['BACKLOG','READY','DOING','VERIFY','BLOCKED']` | The board's lanes, in no particular order. |
 | `statusToLane` | `array<string, list<string>>` | `[]` | Optional per-lane allow-list of status strings. Empty means "no restriction" for every lane; a lane present in this map restricts cards in that lane to the listed statuses. |
@@ -23,8 +22,7 @@ package originally shipped with.
 | `formatVersion` | `int` | `1` | The card format version this board expects; see `docs/card-format.md`. |
 | `externalIssueSystem` | `?string` | `null` | A label for which external tracker this board compares against (see `docs/external-issues.md`); the engine never interprets it. |
 
-`cardDirectory`, `legacyCardDirectory`, and `archiveDirectory` (when set)
-must be non-empty, repository-relative paths: no leading `/` or Windows
+`cardDirectory` and `archiveDirectory` (when set) must be non-empty, repository-relative paths: no leading `/` or Windows
 drive letter, no `\`, no NUL byte, and no `.`/`..`/empty path component
 (e.g. `todo//cards` or `todo/../cards`). `BoardConfig`'s constructor throws
 `ConfigurationException` immediately for any of these — a malformed or
@@ -114,16 +112,16 @@ The CLI (`bin/agent-kanban`) resolves configuration in this order:
 2. `todo/kanban.config.json` in the board root, if it exists.
 3. `todo/board.md`'s `- **Project prefix:** X` bullet, using all other
    defaults.
-4. The prefix implied by whatever card files already exist (first match,
-   sorted), using all other defaults.
+4. The prefix of the first card file in `todo/cards/`, using all other
+   defaults.
 
 If none of those resolve a prefix, the CLI fails with a `ConfigurationException`
 (exit code 5) rather than silently defaulting to a hard-coded value.
 
 ## Directory resolution
 
-`todo/cards/` is preferred; `todo/jira/` is read for compatibility. If both
-exist, `todo/cards/` wins **in full** — `todo/jira/` is ignored, not merged.
-`agent-kanban verify` reports this as a `source-directory-ambiguity` warning
-so you notice and can migrate fully. See `docs/card-format.md` for the file
-naming convention within whichever directory is active.
+A board has one card directory, `cardDirectory`. No other directory is read.
+
+A board of an earlier version, with a `legacyCardDirectory` setting or cards in
+`todo/jira/`, `cards/` or `jira/`, is refused with exit code 5 until
+`agent-kanban migrate` has run. See [`UPGRADING.md`](../UPGRADING.md).

@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+### Added
+
+- `agent-kanban migrate` brings a board of an earlier version to the current layout; `--check` only lists the steps and exits 4 when there are any. `Migration\BoardMigration` offers the same to a host (`plan()`, `apply()`, `assertCurrent()`).
+- A board that needs the migration is refused with exit code 5 and the command to run, by every command and by `BoardContextResolver`; `BoardConfig::fromArray()` refuses the removed setting as well. A single card in the notation of 0.1 is refused as any other invalid card is: exit code 4 from `verify`, 1 from the other commands.
+
+### Removed
+
+- **Breaking:** the second, "legacy" card directory. A board has one `cardDirectory`; `todo/jira/`, `cards/` and `jira/` are no longer read as a fallback. `legacyCardDirectory`, `BoardConfig::LEGACY_CARD_DIRECTORY`, `BoardVerificationContext::$bothCardDirectoriesExist` and the `source-directory-ambiguity` violation are gone; `BoardConfig::PREFERRED_CARD_DIRECTORY` is now `DEFAULT_CARD_DIRECTORY`.
+- **Breaking:** reading `Next pull rank` as `Priority`, and a `#### <ID>:` block as the task brief. See [UPGRADING.md](UPGRADING.md#to-06).
+
 ## 0.5.9 - 2026-12-18
 
 ### Changed

@@ -7,6 +7,7 @@ namespace voku\AgentKanban\Config;
 use JsonException;
 use voku\AgentKanban\Domain\Lane;
 use voku\AgentKanban\Exception\ConfigurationException;
+use voku\AgentKanban\Migration\BoardMigration;
 
 /**
  * @phpstan-type TransitionMap array<string, list<string>>
@@ -16,8 +17,7 @@ use voku\AgentKanban\Exception\ConfigurationException;
  */
 final readonly class BoardConfig
 {
-    public const string PREFERRED_CARD_DIRECTORY = 'todo/cards';
-    public const string LEGACY_CARD_DIRECTORY = 'todo/jira';
+    public const string DEFAULT_CARD_DIRECTORY = 'todo/cards';
 
     /** @var list<string> */
     public const array DEFAULT_LANES = ['BACKLOG', 'READY', 'DOING', 'VERIFY', 'BLOCKED'];
@@ -49,8 +49,7 @@ final readonly class BoardConfig
      */
     public function __construct(
         public string $projectPrefix,
-        public string $cardDirectory = self::PREFERRED_CARD_DIRECTORY,
-        public string $legacyCardDirectory = self::LEGACY_CARD_DIRECTORY,
+        public string $cardDirectory = self::DEFAULT_CARD_DIRECTORY,
         public ?string $archiveDirectory = null,
         public array $lanes = self::DEFAULT_LANES,
         public array $statusToLane = [],
@@ -70,7 +69,6 @@ final readonly class BoardConfig
 
         $this->assertValidPrefix($projectPrefix);
         $this->assertSafeRelativeDirectory('cardDirectory', $cardDirectory);
-        $this->assertSafeRelativeDirectory('legacyCardDirectory', $legacyCardDirectory);
         if ($archiveDirectory !== null) {
             $this->assertSafeRelativeDirectory('archiveDirectory', $archiveDirectory);
         }
@@ -94,11 +92,14 @@ final readonly class BoardConfig
             throw new ConfigurationException('Config requires a non-empty string "projectPrefix".');
         }
 
+        if (array_key_exists('legacyCardDirectory', $data)) {
+            throw new ConfigurationException('"legacyCardDirectory" is no longer a setting. ' . BoardMigration::HINT);
+        }
+
         /**
          * @var array{
          *   projectPrefix: string,
          *   cardDirectory?: string,
-         *   legacyCardDirectory?: string,
          *   archiveDirectory?: string|null,
          *   lanes?: list<string>,
          *   statusToLane?: StatusToLaneMap,
@@ -112,21 +113,9 @@ final readonly class BoardConfig
          *   title?: mixed
          * } $data
          */
-        $cardDirectory = $data['cardDirectory'] ?? self::PREFERRED_CARD_DIRECTORY;
-
-        // A board that names its own card directory has no *distinct* legacy
-        // location to migrate away from. Inheriting the global default made every
-        // explicitly configured board fall back to `todo/jira`, which in a
-        // multi-board repository is another board's directory: a board whose
-        // configured directory was missing silently read, verified and wrote that
-        // other board's cards.
-        $legacyCardDirectory = $data['legacyCardDirectory']
-            ?? (isset($data['cardDirectory']) ? $cardDirectory : self::LEGACY_CARD_DIRECTORY);
-
         return new self(
             projectPrefix: $data['projectPrefix'],
-            cardDirectory: $cardDirectory,
-            legacyCardDirectory: $legacyCardDirectory,
+            cardDirectory: $data['cardDirectory'] ?? self::DEFAULT_CARD_DIRECTORY,
             archiveDirectory: $data['archiveDirectory'] ?? null,
             lanes: $data['lanes'] ?? self::DEFAULT_LANES,
             statusToLane: $data['statusToLane'] ?? [],
@@ -246,7 +235,6 @@ final readonly class BoardConfig
      *   title: string|null,
      *   projectPrefix: string,
      *   cardDirectory: string,
-     *   legacyCardDirectory: string,
      *   archiveDirectory: string|null,
      *   lanes: list<string>,
      *   statusToLane: StatusToLaneMap,
@@ -265,7 +253,6 @@ final readonly class BoardConfig
             'title' => $this->title,
             'projectPrefix' => $this->projectPrefix,
             'cardDirectory' => $this->cardDirectory,
-            'legacyCardDirectory' => $this->legacyCardDirectory,
             'archiveDirectory' => $this->archiveDirectory,
             'lanes' => $this->lanes,
             'statusToLane' => $this->statusToLane,
