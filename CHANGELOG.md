@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
-- `summary --format=json` lists the configured boards in `boards`, with the id `--board` takes, the default board and the one the summary is about. `BoardContextResolver::boards()` gives the same list. Until now a reader had to parse `kanban.config.json` to know which boards there are.
+- `summary --format=json` lists the configured boards in `boards`, with the id `--board` takes, the default board and the one the summary is about. `BoardContextResolver::resolveWithProvenance()` returns the same list in `boards`. Until now a reader had to parse `kanban.config.json` to know which boards there are.
 
 ## 0.6.1 - 2026-12-30
 

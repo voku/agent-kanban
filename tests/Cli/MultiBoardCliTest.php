@@ -99,6 +99,23 @@ final class MultiBoardCliTest extends TestCase
         ], $this->boards([]));
     }
 
+    /** PHP turns such an array key into an integer. */
+    public function testABoardIdCanBeANumber(): void
+    {
+        file_put_contents($this->root . '/todo/kanban.config.json', json_encode([
+            'boards' => [
+                ['id' => '42', 'projectPrefix' => 'AAA', 'cardDirectory' => 'todo/first', 'lanes' => ['BACKLOG', 'READY']],
+                ['id' => '7', 'projectPrefix' => 'BBB', 'cardDirectory' => 'todo/second', 'lanes' => ['BACKLOG', 'READY']],
+            ],
+        ], JSON_THROW_ON_ERROR));
+
+        $first = ['id' => '42', 'title' => null, 'projectPrefix' => 'AAA', 'default' => true, 'selected' => true];
+        $second = ['id' => '7', 'title' => null, 'projectPrefix' => 'BBB', 'default' => false, 'selected' => false];
+        self::assertSame([$first, $second], $this->boards([]));
+        self::assertEquals([['selected' => false] + $first, ['selected' => true] + $second], $this->boards(['--board=7']));
+        self::assertStringContainsString('AAA-1', $this->runCli(['render'])['stdout']);
+    }
+
     public function testSummaryListsTheOneBoardOfAProjectWithoutAConfiguration(): void
     {
         unlink($this->root . '/todo/kanban.config.json');

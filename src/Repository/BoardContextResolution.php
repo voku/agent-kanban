@@ -11,10 +11,12 @@ use InvalidArgumentException;
  */
 final readonly class BoardContextResolution
 {
+    /** @param list<BoardListEntry> $boards every configured board, read together with the context, in the order of the configuration */
     public function __construct(
         public BoardContext $context,
         public BoardConfigurationMode $configurationMode,
         public ?string $configurationSourcePath,
+        public array $boards = [],
     ) {
         if ($configurationMode === BoardConfigurationMode::INFERRED && $configurationSourcePath !== null) {
             throw new InvalidArgumentException('Inferred board configuration must not name a source path.');

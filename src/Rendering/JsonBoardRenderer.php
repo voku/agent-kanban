@@ -68,7 +68,7 @@ final class JsonBoardRenderer
     }
 
     /**
-     * @param list<BoardListEntry> $boards every configured board (`BoardContextResolver::boards()`)
+     * @param list<BoardListEntry> $boards every configured board (`BoardContextResolution::$boards`)
      *
      * @return array{schemaVersion: int, type: string, generatedAt: string, projectPrefix: string, laneCounts: array<string, int>, transitions: \stdClass, totalCards: int, doneCount: int, formatVersion: int, boards: list<array{id: string, title: string|null, projectPrefix: string, default: bool, selected: bool}>}
      */

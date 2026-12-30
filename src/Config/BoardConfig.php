@@ -179,7 +179,7 @@ final readonly class BoardConfig
 
             $defaultBoard = isset($decoded['defaultBoard']) && is_string($decoded['defaultBoard'])
                 ? $decoded['defaultBoard']
-                : (array_key_first($boards));
+                : (string) array_key_first($boards);
 
             return [
                 'defaultBoard' => $defaultBoard,
