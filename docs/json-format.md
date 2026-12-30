@@ -51,9 +51,16 @@ credentials of any kind.
   "transitions": { "BACKLOG": ["READY"], "READY": ["DOING", "BACKLOG"] },
   "totalCards": 4,
   "doneCount": 301,
-  "formatVersion": 1
+  "formatVersion": 1,
+  "boards": [
+    { "id": "ITPNG", "title": null, "projectPrefix": "ITPNG", "default": true, "selected": true }
+  ]
 }
 ```
+
+`boards` lists every configured board in the order of the configuration. `id` is what `--board` takes; `selected` marks
+the board this summary is about, `default` the one a command without `--board` reads. A renderer that was given no
+list writes an empty one.
 
 `transitions` names, for each lane, the lanes `card move` allows from it (`BoardConfig::$transitions`). A lane that is missing
 or has an empty list allows none. An empty configuration is `{}`.

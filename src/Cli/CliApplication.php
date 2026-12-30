@@ -237,7 +237,7 @@ final class CliApplication
         $json = new JsonBoardRenderer();
 
         echo match ($output->format) {
-            OutputFormat::Json               => $json->encode($json->summaryToArray($board), $output->compact),
+            OutputFormat::Json               => $json->encode($json->summaryToArray($board, $context->boards), $output->compact),
             OutputFormat::Markdown, OutputFormat::Text => $renderer->renderSummary($board) . "\n" . $renderer->renderWipHealth($board) . "\n",
         };
 

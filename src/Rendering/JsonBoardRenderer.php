@@ -7,6 +7,7 @@ namespace voku\AgentKanban\Rendering;
 use voku\AgentKanban\Board;
 use voku\AgentKanban\Domain\Card;
 use voku\AgentKanban\Query\BoardQueryService;
+use voku\AgentKanban\Repository\BoardListEntry;
 use voku\AgentKanban\Verification\VerificationReport;
 
 /**
@@ -67,9 +68,11 @@ final class JsonBoardRenderer
     }
 
     /**
-     * @return array{schemaVersion: int, type: string, generatedAt: string, projectPrefix: string, laneCounts: array<string, int>, transitions: \stdClass, totalCards: int, doneCount: int, formatVersion: int}
+     * @param list<BoardListEntry> $boards every configured board (`BoardContextResolution::$boards`)
+     *
+     * @return array{schemaVersion: int, type: string, generatedAt: string, projectPrefix: string, laneCounts: array<string, int>, transitions: \stdClass, totalCards: int, doneCount: int, formatVersion: int, boards: list<array{id: string, title: string|null, projectPrefix: string, default: bool, selected: bool}>}
      */
-    public function summaryToArray(Board $board): array
+    public function summaryToArray(Board $board, array $boards = []): array
     {
         $summary = (new BoardQueryService($board))->summary();
 
@@ -84,6 +87,13 @@ final class JsonBoardRenderer
             'totalCards'    => $summary->totalCards,
             'doneCount'     => $summary->doneCount,
             'formatVersion' => $summary->formatVersion,
+            'boards'        => array_map(static fn (BoardListEntry $entry): array => [
+                'id'            => $entry->id,
+                'title'         => $entry->title,
+                'projectPrefix' => $entry->projectPrefix,
+                'default'       => $entry->isDefault,
+                'selected'      => $entry->isSelected,
+            ], $boards),
         ];
     }
 

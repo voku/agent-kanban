@@ -179,7 +179,7 @@ final readonly class BoardConfig
 
             $defaultBoard = isset($decoded['defaultBoard']) && is_string($decoded['defaultBoard'])
                 ? $decoded['defaultBoard']
-                : (array_key_first($boards));
+                : (string) array_key_first($boards);
 
             return [
                 'defaultBoard' => $defaultBoard,
@@ -199,29 +199,36 @@ final readonly class BoardConfig
     public static function fromJsonFile(string $path, ?string $boardId = null): self
     {
         $multi = self::multiFromJsonFile($path);
-        if ($boardId !== null) {
-            if (isset($multi['boards'][$boardId])) {
-                return $multi['boards'][$boardId];
-            }
 
-            foreach ($multi['boards'] as $board) {
-                if ($board->projectPrefix === $boardId) {
-                    return $board;
-                }
-            }
+        return $multi['boards'][self::selectBoard($multi, $boardId, $path)];
+    }
 
-            throw new ConfigurationException(
-                sprintf('Board "%s" not found in config file: %s', $boardId, $path),
-                configPath: $path,
-            );
+    /**
+     * The key of the board a `--board` value means: a key, else a project prefix. Null means the default board, and
+     * the first one when `defaultBoard` names none of them.
+     *
+     * @param array{defaultBoard: string|null, boards: non-empty-array<string, BoardConfig>} $multi
+     */
+    public static function selectBoard(array $multi, ?string $boardId, string $path): string
+    {
+        if ($boardId === null) {
+            $default = $multi['defaultBoard'];
+
+            return $default !== null && isset($multi['boards'][$default]) ? $default : (string) array_key_first($multi['boards']);
+        }
+        if (isset($multi['boards'][$boardId])) {
+            return $boardId;
+        }
+        foreach ($multi['boards'] as $key => $board) {
+            if ($board->projectPrefix === $boardId) {
+                return (string) $key;
+            }
         }
 
-        $defaultKey = $multi['defaultBoard'] ?? array_key_first($multi['boards']);
-        if (isset($multi['boards'][$defaultKey])) {
-            return $multi['boards'][$defaultKey];
-        }
-
-        return reset($multi['boards']);
+        throw new ConfigurationException(
+            sprintf('Board "%s" not found in config file: %s', $boardId, $path),
+            configPath: $path,
+        );
     }
 
     public function supportsLane(Lane $lane): bool

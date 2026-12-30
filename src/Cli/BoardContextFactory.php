@@ -24,12 +24,14 @@ final readonly class BoardContextFactory
         ?string $configOption = null,
         ?string $boardId = null,
     ): BoardContext {
-        $resolved = $this->resolver->resolve($defaultRootPath, $rootOption, $configOption, $boardId);
+        $resolution = $this->resolver->resolveWithProvenance($defaultRootPath, $rootOption, $configOption, $boardId);
+        $resolved = $resolution->context;
 
         return new BoardContext(
             $resolved->rootPath,
             $resolved->config,
             $resolved->repository,
+            $resolution->boards,
         );
     }
 

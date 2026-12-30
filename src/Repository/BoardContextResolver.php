@@ -91,6 +91,7 @@ final readonly class BoardContextResolver
             ),
             $resolvedConfig['mode'],
             $resolvedConfig['source_path'],
+            $resolvedConfig['boards'],
         );
     }
 
@@ -155,7 +156,7 @@ final readonly class BoardContextResolver
     }
 
     /**
-     * @return array{config: BoardConfig, mode: BoardConfigurationMode, source_path: string|null}|null
+     * @return array{config: BoardConfig, mode: BoardConfigurationMode, source_path: string|null, boards: non-empty-list<BoardListEntry>}|null
      */
     private function resolveConfigResolutionOrNull(
         string $rootPath,
@@ -166,10 +167,20 @@ final readonly class BoardContextResolver
 
         $configPath = $configOption ?? self::configPath($rootPath);
         if ($configPath !== null) {
+            $multi = BoardConfig::multiFromJsonFile($configPath);
+            $default = BoardConfig::selectBoard($multi, null, $configPath);
+            $selected = BoardConfig::selectBoard($multi, $boardId, $configPath);
+            $boards = [];
+            foreach ($multi['boards'] as $key => $board) {
+                $key = (string) $key;
+                $boards[] = new BoardListEntry($key, $board->title, $board->projectPrefix, $key === $default, $key === $selected);
+            }
+
             return [
-                'config' => BoardConfig::fromJsonFile($configPath, $boardId),
+                'config' => $multi['boards'][$selected],
                 'mode' => BoardConfigurationMode::JSON,
                 'source_path' => $configPath,
+                'boards' => $boards,
             ];
         }
 
@@ -188,6 +199,7 @@ final readonly class BoardContextResolver
                     'config' => BoardConfig::default($metadata->projectPrefix),
                     'mode' => BoardConfigurationMode::METADATA,
                     'source_path' => $metadataPath,
+                    'boards' => [$this->onlyBoard($metadata->projectPrefix)],
                 ];
             }
         }
@@ -198,9 +210,15 @@ final readonly class BoardContextResolver
                 'config' => BoardConfig::default($inferred),
                 'mode' => BoardConfigurationMode::INFERRED,
                 'source_path' => null,
+                'boards' => [$this->onlyBoard($inferred)],
             ];
         }
 
         return null;
+    }
+
+    private function onlyBoard(string $projectPrefix): BoardListEntry
+    {
+        return new BoardListEntry($projectPrefix, null, $projectPrefix, true, true);
     }
 }
