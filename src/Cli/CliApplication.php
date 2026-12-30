@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Throwable;
 use voku\AgentKanban\Board;
 use voku\AgentKanban\Domain\ArchiveDisposition;
+use voku\AgentKanban\Domain\Card;
 use voku\AgentKanban\Domain\CardId;
 use voku\AgentKanban\Domain\CardIdGenerator;
 use voku\AgentKanban\Domain\CardRevision;
@@ -75,7 +76,7 @@ final class CliApplication
     /** @var array<string, list<string>> */
     private const array COMMAND_OPTIONS = [
         'summary'       => [],
-        'render'        => ['lanes', 'lane', 'domain', 'assignee', 'status', 'search', 'limit', 'fields'],
+        'render'        => ['lanes', 'lane', 'domain', 'assignee', 'status', 'search', 'limit', 'fields', 'archived'],
         'verify'        => [],
         'next-pull'     => ['fields'],
         'lane'          => ['fields'],
@@ -260,6 +261,25 @@ final class CliApplication
         );
 
         $renderer = new BoardRenderer();
+
+        if (ArgvParser::boolOption($parsed, 'archived')) {
+            if ($context->config->archiveDirectory === null) {
+                throw new ConfigurationException('No archiveDirectory is configured for this board.');
+            }
+            $cards = $renderer->filterCards($context->repository->loadArchived(), $options);
+            if ($options->lanes !== []) {
+                $cards = array_values(array_filter($cards, static fn (Card $card): bool => in_array($card->lane->toString(), $options->lanes, true)));
+            }
+            $shown = $options->limit > 0 ? array_slice($cards, 0, $options->limit) : $cards;
+            if ($output->isJson()) {
+                $json = new JsonBoardRenderer();
+                echo $json->encode($json->archivedCardsToEnvelope($shown, $output->fields), $output->compact);
+            } else {
+                echo $renderer->renderArchived($shown, count($cards), $options);
+            }
+
+            return self::EXIT_OK;
+        }
 
         if ($output->isJson()) {
             $query = new BoardQueryService($board);
@@ -1280,6 +1300,7 @@ final class CliApplication
 
             Render filters:
               --lanes=A,B  --domain=  --assignee=  --status=  --search=  --limit=N
+              --archived                    The cards of the archive instead of the board.
 
             JSON output size (render, lane, next-pull, card show):
               --fields=a,b,c                Emit only these card fields ("id" is
