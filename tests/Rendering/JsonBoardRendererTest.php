@@ -25,6 +25,24 @@ final class JsonBoardRendererTest extends TestCase
         self::assertArrayHasKey('generatedAt', $array);
     }
 
+    public function testSummaryNamesTheMovesTheBoardAllows(): void
+    {
+        $config = BoardConfig::default('ABC');
+        $array = (new JsonBoardRenderer())->summaryToArray(new Board($config, CardCollection::empty(), 'todo/cards'));
+
+        self::assertNotSame([], $config->transitions);
+        self::assertSame($config->transitions, (array) $array['transitions']);
+    }
+
+    public function testSummaryWritesNoMovesAsAnObject(): void
+    {
+        $config = BoardConfig::fromArray(['projectPrefix' => 'ABC', 'transitions' => []]);
+        $renderer = new JsonBoardRenderer();
+        $json = $renderer->encode($renderer->summaryToArray(new Board($config, CardCollection::empty(), 'todo/cards')));
+
+        self::assertStringContainsString('"transitions": {}', $json);
+    }
+
     public function testCardArrayIncludesEveryField(): void
     {
         $card = CardFactory::make('ABC-1', lane: 'READY', status: 'Selected', domain: 'D', assignee: 'A', summary: 'S');
