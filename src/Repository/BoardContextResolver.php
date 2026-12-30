@@ -118,6 +118,38 @@ final readonly class BoardContextResolver
     }
 
     /**
+     * Every configured board in the order of the configuration, with the one `$boardId` selects.
+     *
+     * @return non-empty-list<BoardListEntry>
+     */
+    public function boards(
+        string $defaultRootPath,
+        ?string $rootOption = null,
+        ?string $configOption = null,
+        ?string $boardId = null,
+    ): array {
+        $rootPath = $rootOption === '/' ? '/' : ($rootOption !== null ? rtrim($rootOption, '/') : $defaultRootPath);
+        $configPath = $configOption ?? self::configPath($rootPath);
+        if ($configPath === null) {
+            $single = $this->resolveConfig($rootPath, null, $boardId);
+
+            return [new BoardListEntry($single->id ?? $single->projectPrefix, $single->title, $single->projectPrefix, true, true)];
+        }
+
+        (new BoardMigration())->assertCurrent($rootPath, $configOption);
+        $multi = BoardConfig::multiFromJsonFile($configPath);
+        $default = BoardConfig::selectBoard($multi, null, $configPath);
+        $selected = BoardConfig::selectBoard($multi, $boardId, $configPath);
+        $entries = [];
+        foreach ($multi['boards'] as $key => $config) {
+            $key = (string) $key;
+            $entries[] = new BoardListEntry($key, $config->title, $config->projectPrefix, $key === $default, $key === $selected);
+        }
+
+        return $entries;
+    }
+
+    /**
      * @return array<string, BoardConfig>
      */
     private function resolveAllConfigs(string $rootPath, ?string $configOption): array

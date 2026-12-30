@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentKanban\Cli;
 
 use voku\AgentKanban\Repository\BoardContextResolver;
+use voku\AgentKanban\Repository\BoardListEntry;
 
 /**
  * CLI adapter over the package-owned board-context resolution boundary.
@@ -52,5 +53,15 @@ final readonly class BoardContextFactory
         }
 
         return $result;
+    }
+
+    /** @return non-empty-list<BoardListEntry> */
+    public function boards(
+        string $defaultRootPath,
+        ?string $rootOption = null,
+        ?string $configOption = null,
+        ?string $boardId = null,
+    ): array {
+        return $this->resolver->boards($defaultRootPath, $rootOption, $configOption, $boardId);
     }
 }

@@ -162,7 +162,7 @@ final class CliApplication
             }
 
             return match ($command) {
-                'summary'       => $this->cmdSummary($context, $output),
+                'summary'       => $this->cmdSummary($context, $parsed, $output),
                 'render'        => $this->cmdRender($context, $parsed, $output),
                 'verify'        => $this->cmdVerifyAll($parsed, $boardId, $context, $output),
                 'next-pull'     => $this->cmdNextPull($context, $output),
@@ -230,14 +230,20 @@ final class CliApplication
         return self::EXIT_USAGE_ERROR;
     }
 
-    private function cmdSummary(BoardContext $context, OutputOptions $output): int
+    /** @param ParsedArgs $parsed */
+    private function cmdSummary(BoardContext $context, array $parsed, OutputOptions $output): int
     {
         $board = $this->loadBoard($context);
         $renderer = new BoardRenderer();
         $json = new JsonBoardRenderer();
 
         echo match ($output->format) {
-            OutputFormat::Json               => $json->encode($json->summaryToArray($board), $output->compact),
+            OutputFormat::Json               => $json->encode($json->summaryToArray($board, $this->contextFactory->boards(
+                $this->defaultRootPath,
+                ArgvParser::stringOption($parsed, 'root'),
+                ArgvParser::stringOption($parsed, 'config'),
+                ArgvParser::stringOption($parsed, 'board'),
+            )), $output->compact),
             OutputFormat::Markdown, OutputFormat::Text => $renderer->renderSummary($board) . "\n" . $renderer->renderWipHealth($board) . "\n",
         };
 

@@ -69,6 +69,57 @@ final class MultiBoardCliTest extends TestCase
         self::assertStringNotContainsString('is not valid for', $result['stderr']);
     }
 
+    public function testSummaryListsTheBoardsWithTheDefaultAndTheSelectedOne(): void
+    {
+        $first = ['id' => 'first', 'title' => 'First Board', 'projectPrefix' => 'AAA', 'default' => true, 'selected' => true];
+        $second = ['id' => 'second', 'title' => 'Second Board', 'projectPrefix' => 'BBB', 'default' => false, 'selected' => false];
+        self::assertSame([$first, $second], $this->boards([]));
+
+        $chosen = [['selected' => false] + $first, ['selected' => true] + $second];
+        self::assertEquals($chosen, $this->boards(['--board=second']));
+        // `--board` also takes a prefix; the list still names the id.
+        self::assertEquals($chosen, $this->boards(['--board=BBB']));
+
+        self::assertNotSame(0, $this->runCli(['summary', '--format=json', '--board=third'])['exit']);
+    }
+
+    public function testSummaryListsBoardsByKeyAndTheFirstOneWhenTheDefaultNamesNone(): void
+    {
+        file_put_contents($this->root . '/todo/kanban.config.json', json_encode([
+            'defaultBoard' => 'gone',
+            'boards' => [
+                'ops' => ['projectPrefix' => 'AAA', 'cardDirectory' => 'todo/first', 'lanes' => ['BACKLOG', 'READY']],
+                'web' => ['projectPrefix' => 'BBB', 'cardDirectory' => 'todo/second', 'lanes' => ['BACKLOG', 'READY']],
+            ],
+        ], JSON_THROW_ON_ERROR));
+
+        self::assertSame([
+            ['id' => 'ops', 'title' => null, 'projectPrefix' => 'AAA', 'default' => true, 'selected' => true],
+            ['id' => 'web', 'title' => null, 'projectPrefix' => 'BBB', 'default' => false, 'selected' => false],
+        ], $this->boards([]));
+    }
+
+    public function testSummaryListsTheOneBoardOfAProjectWithoutAConfiguration(): void
+    {
+        unlink($this->root . '/todo/kanban.config.json');
+        file_put_contents($this->root . '/todo/board.md', "# Board Metadata\n\n- **Project prefix:** AAA\n");
+
+        self::assertSame([['id' => 'AAA', 'title' => null, 'projectPrefix' => 'AAA', 'default' => true, 'selected' => true]], $this->boards([]));
+    }
+
+    /**
+     * @param list<string> $options
+     */
+    private function boards(array $options): mixed
+    {
+        $result = $this->runCli(['summary', '--format=json', ...$options]);
+        self::assertSame(0, $result['exit'], $result['stderr']);
+        $decoded = json_decode($result['stdout'], true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($decoded);
+
+        return $decoded['boards'];
+    }
+
     public function testVerifyCoversEveryConfiguredBoard(): void
     {
         $result = $this->runCli(['verify']);
