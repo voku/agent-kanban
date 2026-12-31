@@ -37,8 +37,6 @@ Run:
 composer ci
 ```
 
-This includes strict Composer validation, PHPUnit, PHPStan, and php-cs-fixer check mode.
-
 ## Releases
 
 Releases are marker-driven. `.release/<version>.json` must identify a release-ready ancestor commit whose own `CHANGELOG.md` contains that release section. Existing tags are immutable.
