@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- `BoardConfigurationWriter::bootstrapConventional()` puts a `.gitkeep` into the card and archive directories. Git keeps no empty directory, so a clone of a new project had none and failed `verify` with `missing-card-directory`. A project that is set up already gets the files with the next bootstrap, for example `agent-loop setup scaffold`.
+
 ## 0.6.3 - 2026-12-30
 
 ### Added
