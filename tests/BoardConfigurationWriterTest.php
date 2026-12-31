@@ -60,6 +60,25 @@ final class BoardConfigurationWriterTest extends TestCase
         self::assertDirectoryExists($this->root . '/' . $context->config->archiveDirectory);
     }
 
+    public function testBootstrapLeavesNoDirectoryThatGitWouldDrop(): void
+    {
+        $writer = new BoardConfigurationWriter();
+        $context = $writer->bootstrapConventional($this->root, 'ABC');
+        self::assertNotNull($context->config->archiveDirectory);
+        $keep = $this->root . '/' . $context->config->cardDirectory . '/.gitkeep';
+        self::assertFileExists($keep);
+        self::assertFileExists($this->root . '/' . $context->config->archiveDirectory . '/.gitkeep');
+        self::assertCount(0, $context->repository->loadAll());
+        self::assertSame([], $context->repository->loadArchived());
+
+        // A board that was set up before gets the file, and one that is there stays as it is.
+        file_put_contents($keep, 'mine');
+        unlink($this->root . '/' . $context->config->archiveDirectory . '/.gitkeep');
+        $writer->bootstrapConventional($this->root, 'ABC');
+        self::assertStringEqualsFile($keep, 'mine');
+        self::assertFileExists($this->root . '/' . $context->config->archiveDirectory . '/.gitkeep');
+    }
+
     public function testRepeatedBootstrapUsesExistingConfigurationAsAuthority(): void
     {
         $writer = new BoardConfigurationWriter();

@@ -20,6 +20,8 @@ final readonly class BoardConfigurationWriter
 
     private const string CONVENTIONAL_ARCHIVE_DIRECTORY = 'todo/archive';
 
+    private const string KEEP_FILE = '.gitkeep';
+
     public function conventionalPath(string $rootPath): string
     {
         $root = $this->normalizedRoot($rootPath);
@@ -49,9 +51,9 @@ final readonly class BoardConfigurationWriter
         );
 
         $context = (new BoardContextResolver())->resolve($root);
-        $this->ensureRelativeDirectory($root, $context->config->cardDirectory);
+        $this->ensureStorage($root, $context->config->cardDirectory);
         if ($context->config->archiveDirectory !== null) {
-            $this->ensureRelativeDirectory($root, $context->config->archiveDirectory);
+            $this->ensureStorage($root, $context->config->archiveDirectory);
         }
 
         return $context;
@@ -129,6 +131,31 @@ final readonly class BoardConfigurationWriter
         }
 
         return true;
+    }
+
+    /**
+     * Git keeps no empty directory, and a board whose card directory is missing
+     * fails verification. The keep file makes the next clone have it, also after
+     * the last card was archived.
+     */
+    private function ensureStorage(string $root, string $relativeDirectory): void
+    {
+        $this->ensureRelativeDirectory($root, $relativeDirectory);
+        $path = $root . '/' . $relativeDirectory . '/' . self::KEEP_FILE;
+        if (is_link($path) || file_exists($path)) {
+            return;
+        }
+
+        $handle = fopen($path, 'x');
+        if ($handle === false) {
+            clearstatcache(true, $path);
+            if (is_file($path)) {
+                return;
+            }
+
+            throw new IoException(sprintf('Could not create keep file: %s', $path), path: $path);
+        }
+        fclose($handle);
     }
 
     private function ensureRelativeDirectory(string $root, string $relativeDirectory): void
