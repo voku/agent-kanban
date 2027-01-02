@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.6.6 - 2027-01-02
+
+### Added
+
+- `agent-kanban --version` prints the installed version.
+
+### Fixed
+
+- The error for a missing project prefix names the full path of the configuration file to create and its content, and for an Agent Loop project the setup command. Before, it named paths without their directory.
+- An unknown command is reported as unknown (exit code 1) in a project without a board too. Before, the error was about the missing board.
+- `missing-card-directory` says how to repair it: create the directory and commit a `.gitkeep` in it.
+- `help` prints the GitHub address of the command reference, because `docs/` is not in the installed package.
+
 ## 0.6.5 - 2027-01-02
 
 ### Fixed

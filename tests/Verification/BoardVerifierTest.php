@@ -162,6 +162,7 @@ final class BoardVerifierTest extends TestCase
 
         self::assertFalse($report->isValid(), 'a board with no card directory must not verify as green');
         self::assertContainsViolation($report, ViolationCode::MissingCardDirectory);
+        self::assertStringContainsString('commit a .gitkeep in it', $report->violations[0]->message);
     }
 
     public function testArchiveConflictDetected(): void

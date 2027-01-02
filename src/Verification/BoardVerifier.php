@@ -265,7 +265,9 @@ final class BoardVerifier
             $violations[] = new Violation(
                 ViolationCode::MissingCardDirectory,
                 sprintf(
-                    'Configured card directory "%s" does not exist, so this board has no cards to verify.',
+                    'Configured card directory "%s" does not exist, so this board has no cards to verify. '
+                    . 'Create it below the board root (--root, by default .agent-loop) and commit a .gitkeep in it: '
+                    . 'Git keeps no empty directory.',
                     $board->config->cardDirectory,
                 ),
                 Severity::Error,

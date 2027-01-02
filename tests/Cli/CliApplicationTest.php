@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentKanban\Tests\Cli;
 
+use Composer\InstalledVersions;
 use PHPUnit\Framework\Attributes\After;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -35,6 +36,17 @@ final class CliApplicationTest extends TestCase
         self::assertSame(0, $result['exitCode']);
         self::assertStringContainsString('Usage: agent-kanban', $result['stdout']);
         self::assertStringContainsString('--name=value and --name value', $result['stdout']);
+        self::assertStringContainsString('https://github.com/voku/agent-kanban/blob/main/docs/cli.md', $result['stdout']);
+        self::assertStringNotContainsString(' docs/cli.md', $result['stdout'], 'docs/ is not in the installed package');
+        self::assertSame('', $result['stderr']);
+    }
+
+    public function testVersionIsPrintedWithoutABoard(): void
+    {
+        $result = $this->runCli(['--version'], sys_get_temp_dir(), [], true);
+
+        self::assertSame(0, $result['exitCode']);
+        self::assertSame('agent-kanban ' . InstalledVersions::getPrettyVersion('voku/agent-kanban') . "\n", $result['stdout']);
         self::assertSame('', $result['stderr']);
     }
 
@@ -79,6 +91,14 @@ final class CliApplicationTest extends TestCase
         self::assertNotSame(0, $result['exitCode']);
         self::assertSame('', $result['stdout']);
         self::assertStringContainsString('Unknown command', $result['stderr']);
+    }
+
+    public function testUnknownCommandIsRejectedBeforeTheBoardIsResolved(): void
+    {
+        $result = $this->runCli(['bogus-command', '--root=/does/not/exist'], sys_get_temp_dir(), [], true);
+
+        self::assertSame(1, $result['exitCode']);
+        self::assertStringContainsString('Unknown command: "bogus-command"', $result['stderr']);
     }
 
     /** @return iterable<string, array{list<string>}> */

@@ -113,6 +113,28 @@ final class BoardContextResolverTest extends TestCase
         self::assertNull($context);
     }
 
+    public function testMissingProjectPrefixNamesTheFileToCreate(): void
+    {
+        $expected = 'Create ' . $this->root . '/todo/kanban.config.json with {"projectPrefix":"ABC"}';
+        foreach (['resolve', 'resolveAll'] as $method) {
+            try {
+                (new BoardContextResolver())->{$method}($this->root . '/');
+                self::fail($method . '() must not resolve a board without a prefix');
+            } catch (ConfigurationException $exception) {
+                self::assertStringContainsString($expected, $exception->getMessage());
+                self::assertStringNotContainsString('agent-loop setup', $exception->getMessage());
+            }
+        }
+    }
+
+    public function testMissingProjectPrefixNamesTheSetupCommandOfAnAgentLoopProject(): void
+    {
+        $this->expectException(ConfigurationException::class);
+        $this->expectExceptionMessage('agent-loop setup scaffold --prefix=ABC');
+
+        (new BoardContextResolver())->resolve($this->root, $this->root . '/.agent-loop');
+    }
+
     public function testOptionalResolutionDoesNotHideMalformedExistingConfig(): void
     {
         file_put_contents($this->root . '/todo/kanban.config.json', '{not-json');
