@@ -53,11 +53,7 @@ final readonly class BoardContextResolver
             return $resolution;
         }
 
-        throw new ConfigurationException(
-            'Could not determine the project prefix. Provide --config=<path>, '
-            . 'add "- **Project prefix:** X" to todo/board.md or board.md, or add a '
-            . 'kanban.config.json with a "projectPrefix" key.',
-        );
+        throw $this->missingProjectPrefix($rootOption ?? $defaultRootPath);
     }
 
     public function resolveOptional(
@@ -143,11 +139,7 @@ final readonly class BoardContextResolver
             return $config;
         }
 
-        throw new ConfigurationException(
-            'Could not determine the project prefix. Provide --config=<path>, '
-            . 'add "- **Project prefix:** X" to todo/board.md or board.md, or add a '
-            . 'kanban.config.json with a "projectPrefix" key.',
-        );
+        throw $this->missingProjectPrefix($rootPath);
     }
 
     private function resolveConfigOrNull(string $rootPath, ?string $configOption, ?string $boardId = null): ?BoardConfig
@@ -215,6 +207,21 @@ final readonly class BoardContextResolver
         }
 
         return null;
+    }
+
+    private function missingProjectPrefix(string $rootPath): ConfigurationException
+    {
+        $message = sprintf(
+            'Could not determine the project prefix. Create %s/%s with {"projectPrefix":"ABC"} (ABC is your own prefix), '
+            . 'or name an existing configuration with --config=<path>.',
+            rtrim($rootPath, '/'),
+            self::DEFAULT_CONFIG_FILE,
+        );
+        if (basename($rootPath) === '.agent-loop') {
+            $message .= ' In an Agent Loop project run: agent-loop setup scaffold --prefix=ABC';
+        }
+
+        return new ConfigurationException($message);
     }
 
     private function onlyBoard(string $projectPrefix): BoardListEntry

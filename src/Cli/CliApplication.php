@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentKanban\Cli;
 
+use Composer\InstalledVersions;
 use DateTimeImmutable;
 use Throwable;
 use voku\AgentKanban\Board;
@@ -136,6 +137,12 @@ final class CliApplication
             return self::EXIT_OK;
         }
 
+        if ($tokens === ['--version']) {
+            echo 'agent-kanban ' . (InstalledVersions::getPrettyVersion('voku/agent-kanban') ?? 'unknown') . "\n";
+
+            return self::EXIT_OK;
+        }
+
         $output = null;
 
         try {
@@ -149,6 +156,9 @@ final class CliApplication
             $output = OutputOptions::fromArgs($parsed);
             if ($command === 'migrate') {
                 return $this->cmdMigrate($parsed, $output);
+            }
+            if ($command !== 'card' && !array_key_exists($command, self::COMMAND_OPTIONS)) {
+                return $this->cmdUnknown($command);
             }
             $boardId = ArgvParser::stringOption($parsed, 'board');
             $context = $this->contextFactory->create(
@@ -171,7 +181,6 @@ final class CliApplication
                 'card'          => $this->cmdCard($context, $positional, $parsed, $output),
                 'external-sync' => $this->cmdExternalSync($context, $parsed, $output),
                 'external-update' => $this->cmdExternalUpdate($context, $parsed, $output),
-                default         => $this->cmdUnknown($command),
             };
         } catch (AgentKanbanException $exception) {
             return $this->reportError($exception, $output ?? OutputOptions::errorFallbackFromTokens($tokens));
@@ -1274,9 +1283,10 @@ final class CliApplication
 
             Commands:
               help                                Show this help and exit 0.
+              --version                           Show the installed version and exit 0.
               summary                             Board summary (lane counts, WIP health).
               render [filters]                    Render lanes with optional filters.
-              verify                              Verify board integrity; see docs/cli.md for exit codes.
+              verify                              Verify board integrity; the exit codes are listed below.
               migrate [--check]                   Bring a board of an earlier version to the current layout.
                                                   --check changes nothing and exits 4 when that is needed.
               next-pull                           Cards with a configured pull priority, ranked.
@@ -1319,7 +1329,7 @@ final class CliApplication
 
             Exit codes: 0 ok, 1 usage/validation error, 2 not found, 3 conflict,
             4 verification failed, 5 configuration error, 6 external provider error.
-            See docs/cli.md for the full reference.
+            Full reference: https://github.com/voku/agent-kanban/blob/main/docs/cli.md
 
             HELP;
     }

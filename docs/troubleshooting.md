@@ -5,8 +5,10 @@
 `ConfigurationException`, CLI exit code `5`. The CLI could not resolve a
 project prefix from `--config`, `todo/kanban.config.json`,
 `todo/board.md`'s `Project prefix` bullet, or any existing card filename.
-Fix: add one of those, or pass `--config=<path>` / construct
-`BoardConfig` explicitly in your own script. See `docs/configuration.md`.
+Fix: create the file the message names with `{"projectPrefix":"ABC"}`, pass
+`--config=<path>`, or construct `BoardConfig` explicitly in your own script. In
+an Agent Loop project, `agent-loop setup scaffold --prefix=ABC` creates it. See
+`docs/configuration.md`.
 
 ## "Card X already exists" on `card create`
 
