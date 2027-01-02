@@ -91,28 +91,31 @@ final readonly class BoardQueryService
      */
     public function search(string $term): array
     {
+        return $this->filter(static fn (Card $card): bool => self::matches($card, $term));
+    }
+
+    /** Whether the term stands in one of the fields a search looks at, in upper or lower case. */
+    public static function matches(Card $card, string $term): bool
+    {
         $needle = mb_strtolower($term);
+        $haystacks = [
+            $card->id->toString(),
+            $card->title,
+            $card->status->toString(),
+            $card->domain ?? '',
+            $card->assignee ?? '',
+            $card->summary,
+            $card->nextAction,
+            $card->wave,
+        ];
 
-        return $this->filter(function (Card $card) use ($needle): bool {
-            $haystacks = [
-                $card->id->toString(),
-                $card->title,
-                $card->status->toString(),
-                $card->domain ?? '',
-                $card->assignee ?? '',
-                $card->summary,
-                $card->nextAction,
-                $card->wave,
-            ];
-
-            foreach ($haystacks as $haystack) {
-                if ($haystack !== '' && str_contains(mb_strtolower($haystack), $needle)) {
-                    return true;
-                }
+        foreach ($haystacks as $haystack) {
+            if (str_contains(mb_strtolower($haystack), $needle)) {
+                return true;
             }
+        }
 
-            return false;
-        });
+        return false;
     }
 
     /**

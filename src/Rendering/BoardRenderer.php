@@ -207,9 +207,9 @@ final class BoardRenderer
                 continue;
             }
 
-            $lines = ['| Card | Status | Domain | Assignee | Updated | Summary |', '| --- | --- | --- | --- | --- | --- |'];
+            $lines = ['| Card | Title | Status | Domain | Assignee | Updated | Summary |', '| --- | --- | --- | --- | --- | --- | --- |'];
             foreach ($visible as $card) {
-                $lines[] = $this->cardRow($card);
+                $lines[] = $this->cardRow($card, true);
             }
 
             $sections[] = implode("\n", $lines);
@@ -243,17 +243,7 @@ final class BoardRenderer
                 return false;
             }
 
-            if ($options->search === null) {
-                return true;
-            }
-
-            foreach ([$card->id->toString(), $card->status->toString(), $card->domain ?? '', $card->assignee ?? '', $card->summary] as $haystack) {
-                if ($this->containsIgnoreCase($haystack, $options->search)) {
-                    return true;
-                }
-            }
-
-            return false;
+            return $options->search === null || BoardQueryService::matches($card, $options->search);
         }));
     }
 
@@ -305,10 +295,11 @@ final class BoardRenderer
         return '_Filters: ' . implode('; ', $filters) . '_';
     }
 
-    private function cardRow(Card $card): string
+    private function cardRow(Card $card, bool $withTitle = false): string
     {
         return '| ' . implode(' | ', [
             $this->escape($card->id->toString()),
+            ...($withTitle ? [$this->escape($card->title)] : []),
             $this->escape($card->status->toString()),
             $this->escape($card->domain ?? '-'),
             $this->escape($card->assignee ?? '-'),
