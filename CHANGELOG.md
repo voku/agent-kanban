@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.6.7 - 2027-01-02
+
+### Fixed
+
+- Archiving the last card of a board leaves a `.gitkeep` in the card directory. Git keeps no empty directory, so a fresh clone had none and failed `verify`. The same holds for the archive when its last card is restored.
+
 ## 0.6.6 - 2027-01-02
 
 ### Added

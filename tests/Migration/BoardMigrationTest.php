@@ -82,6 +82,17 @@ final class BoardMigrationTest extends TestCase
         self::assertSame('ABC', (new BoardContextResolver())->resolve($this->root)->config->projectPrefix);
     }
 
+    public function testTheOldDirectoryIsRemovedWithItsLastCard(): void
+    {
+        $this->file('todo/board.md', "- **Project prefix:** ABC\n");
+        $this->file('todo/jira/ABC-1.md', $this->card('ABC-1'));
+
+        (new BoardMigration())->apply($this->root);
+
+        self::assertFileExists($this->root . '/todo/cards/ABC-1.md');
+        self::assertDirectoryDoesNotExist($this->root . '/todo/jira');
+    }
+
     public function testACardInBothDirectoriesIsAConflictAndNothingChanges(): void
     {
         $this->file('todo/board.md', "- **Project prefix:** ABC\n");

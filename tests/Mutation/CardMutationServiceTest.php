@@ -437,6 +437,30 @@ final class CardMutationServiceTest extends TestCase
         self::assertFileDoesNotExist($root . '/todo/archive/ABC-1.md');
     }
 
+    /** Git keeps no empty directory, and a clone without the card directory fails the verification. */
+    public function testArchivingTheLastCardKeepsTheCardDirectoryInGit(): void
+    {
+        $root = $this->tempBoard();
+        $config = new BoardConfig('ABC', archiveDirectory: 'todo/archive');
+        $service = new CardMutationService($root, $config, new MarkdownCardRepository($root, $config));
+        foreach (['ABC-1', 'ABC-2'] as $id) {
+            $service->create(CardId::fromString($id), Lane::fromString('BACKLOG'), CardStatus::fromString(''), 'T');
+        }
+
+        $service->archive(CardId::fromString('ABC-1'));
+        self::assertFileDoesNotExist($root . '/todo/cards/.gitkeep');
+
+        // Another card leaves at the same moment: its lock is still there.
+        touch($root . '/todo/cards/.ABC-1.md.lock');
+        $service->archive(CardId::fromString('ABC-2'));
+        self::assertFileExists($root . '/todo/cards/.gitkeep');
+
+        $service->restore(CardId::fromString('ABC-1'));
+        self::assertFileDoesNotExist($root . '/todo/archive/.gitkeep');
+        $service->restore(CardId::fromString('ABC-2'));
+        self::assertSame(['.', '..', '.gitkeep'], scandir($root . '/todo/archive'));
+    }
+
     public function testArchiveWithDispositionRecordsItAndRestoreRemovesIt(): void
     {
         $root = $this->tempBoard();
@@ -718,6 +742,7 @@ final class CardMutationServiceTest extends TestCase
         $service->create($id, Lane::fromString('BACKLOG'), CardStatus::fromString(''), 'T');
         $service->archive($id, disposition: ArchiveDisposition::COMPLETED, archivedBy: 'Lars');
         // The card directory cannot be used: a file stands in its place.
+        unlink($root . '/todo/cards/.gitkeep');
         rmdir($root . '/todo/cards');
         file_put_contents($root . '/todo/cards', '');
 

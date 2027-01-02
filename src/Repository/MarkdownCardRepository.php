@@ -371,6 +371,21 @@ final class MarkdownCardRepository
         }
     }
 
+    /**
+     * For a directory of the board that a card just left. Git keeps no empty directory: without this file, a clone of a
+     * board whose last card was archived has no card directory, and its verification fails.
+     */
+    public function keepDirectoryInGit(string $directory): void
+    {
+        $this->assertPathInsideRoot($directory);
+        // The lock of another card that is leaving at the same moment is gone soon.
+        $left = preg_grep('/^(?:\.{1,2}|\..+\.lock)$/D', scandir($directory) ?: ['unreadable'], PREG_GREP_INVERT);
+        if ($left === []) {
+            // The card is moved already, so a failure here is none of the move.
+            @file_put_contents($directory . '/' . BoardConfigurationWriter::KEEP_FILE, '');
+        }
+    }
+
     public function deleteFile(string $absolutePath): void
     {
         $this->assertPathInsideRoot($absolutePath);
