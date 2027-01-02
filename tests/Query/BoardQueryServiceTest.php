@@ -10,6 +10,8 @@ use voku\AgentKanban\Config\BoardConfig;
 use voku\AgentKanban\Domain\Card;
 use voku\AgentKanban\Domain\CardCollection;
 use voku\AgentKanban\Query\BoardQueryService;
+use voku\AgentKanban\Rendering\BoardRenderer;
+use voku\AgentKanban\Rendering\RenderOptions;
 use voku\AgentKanban\Tests\Support\CardFactory;
 
 final class BoardQueryServiceTest extends TestCase
@@ -63,6 +65,24 @@ final class BoardQueryServiceTest extends TestCase
 
         self::assertCount(1, $results);
         self::assertSame('ABC-1', $results[0]->id->toString());
+    }
+
+    /** Both searches find the same cards, in whichever field the word stands. */
+    public function testRenderFindsTheSameCardsAsSearch(): void
+    {
+        $cards = [
+            CardFactory::make('ABC-1', title: 'Export invoices as CSV'),
+            CardFactory::make('ABC-2', summary: 'Export as csv'),
+            CardFactory::make('ABC-3', nextAction: 'Choose a CSV library'),
+            CardFactory::make('ABC-4', domain: 'csv'),
+            CardFactory::make('ABC-5'),
+        ];
+        $id = static fn (Card $card): string => $card->id->toString();
+
+        $expected = ['ABC-1', 'ABC-2', 'ABC-3', 'ABC-4'];
+        self::assertSame($expected, array_map($id, (new BoardQueryService($this->board($cards)))->search('csv')));
+        self::assertSame($expected, array_map($id, (new BoardRenderer())->filterCards($cards, new RenderOptions(search: 'csv'))));
+        self::assertStringContainsString('| ABC-1 | Export invoices as CSV |', (new BoardRenderer())->renderFiltered($this->board($cards), new RenderOptions(search: 'csv')));
     }
 
     public function testNextPullCandidatesOrderedByPriorityAndExcludeZero(): void

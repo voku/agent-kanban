@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- `render --search` also finds a card by its title, its next action and its wave, as `BoardQueryService::search()` does, for the board and for the archive. Before, a search for a word of the title found nothing. The table of a filtered board shows the title.
+
 ## 0.6.4 - 2026-12-31
 
 ### Fixed

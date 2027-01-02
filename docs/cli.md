@@ -39,9 +39,9 @@ class itself contains no board logic.
 --status=<substr>   --search=<substr>   --limit=<N>   --archived
 ```
 
-`--search` matches (case-insensitively) against card ID, status, domain,
-assignee, and summary. `--limit` caps how many cards are shown per lane
-(`0` or omitted = no limit).
+`--search` matches (case-insensitively) against card ID, title, status,
+domain, assignee, summary, next action, and wave. `--limit` caps how many cards
+are shown per lane (`0` or omitted = no limit).
 
 `--archived` lists the cards of the archive instead of the board, ordered by
 card number, with the disposition and the name each was archived with. The other
