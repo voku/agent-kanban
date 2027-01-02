@@ -406,6 +406,7 @@ final class CardMutationService
                 $this->repository->atomicWrite($source, $serialized, $currentRevision);
             }
             $this->repository->moveFile($source, $destination, $archivedRevision);
+            $this->repository->keepDirectoryInGit(dirname($source));
         }
 
         $now = new DateTimeImmutable();
@@ -499,6 +500,7 @@ final class CardMutationService
             if ($serialized !== null && $serialized !== $staged) {
                 $this->repository->atomicWrite($newPath, $serialized, $stagedRevision);
             }
+            $this->repository->keepDirectoryInGit(dirname($archivedPath));
         }
 
         return new MutationResult('restore', $card, $currentRevision, $restoredRevision, $dryRun, [], ['*', ...array_keys($recorded)], $now);

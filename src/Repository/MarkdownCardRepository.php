@@ -366,20 +366,22 @@ final class MarkdownCardRepository
                     path: $absoluteFrom,
                 );
             }
-            self::keepDirectoryInGit(dirname($absoluteFrom), basename($lockPath));
         } finally {
             $this->releaseLock($lock, $lockPath);
         }
     }
 
     /**
-     * Git keeps no empty directory: without this file, a clone of a board whose last card was archived has no card
-     * directory, and its verification fails. The card is moved already, so a failure here is none of the move.
+     * For a directory of the board that a card just left. Git keeps no empty directory: without this file, a clone of a
+     * board whose last card was archived has no card directory, and its verification fails.
      */
-    private static function keepDirectoryInGit(string $directory, string $ownLock): void
+    public function keepDirectoryInGit(string $directory): void
     {
-        $entries = scandir($directory);
-        if ($entries !== false && array_diff($entries, ['.', '..', $ownLock]) === []) {
+        $this->assertPathInsideRoot($directory);
+        // The lock of another card that is leaving at the same moment is gone soon.
+        $left = preg_grep('/^(?:\.{1,2}|\..+\.lock)$/D', scandir($directory) ?: ['unreadable'], PREG_GREP_INVERT);
+        if ($left === []) {
+            // The card is moved already, so a failure here is none of the move.
             @file_put_contents($directory . '/' . BoardConfigurationWriter::KEEP_FILE, '');
         }
     }
