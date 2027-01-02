@@ -20,7 +20,8 @@ final readonly class BoardConfigurationWriter
 
     private const string CONVENTIONAL_ARCHIVE_DIRECTORY = 'todo/archive';
 
-    private const string KEEP_FILE = '.gitkeep';
+    /** @internal keeps an empty directory of the board in Git */
+    public const string KEEP_FILE = '.gitkeep';
 
     public function conventionalPath(string $rootPath): string
     {
